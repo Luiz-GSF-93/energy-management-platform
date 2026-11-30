@@ -1,5 +1,5 @@
 import {resolutionId} from './ocr-resolution-plan';
-export const SUPPLIER_COST_DRAFT_VERSION='supplier-cost-draft-2';
+export const SUPPLIER_COST_DRAFT_VERSION='supplier-cost-draft-3';
 export function supplierInvoiceCostIdentity(c:any){return supplierInvoiceCostDraft(c)?{supplierCostDraftVersion:SUPPLIER_COST_DRAFT_VERSION}:{};}
 
 /** Only exact server-verified invoice evidence may populate a monthly draft.
@@ -12,6 +12,6 @@ export function supplierInvoiceCostDraft(c:any){
  const items=prior?.costs.items??[];
  if(items.length>=100||items.some((i:any)=>['SUPPLIER_INVOICE','SUPPLIER_EXTRA_ENERGY'].includes(i.category)))return null;
  const included=p.taxTreatment==='INCLUDED'&&p.taxEvidence?.kind==='INVOICE_ICMS_INCLUDED';
- const source='NF '+p.documentId+' · SHA-256 '+p.fileHash+' · '+p.quantityMwh+' MWh × R$ '+p.pricePerMwh+'/MWh';
+ const source='NF '+p.documentId+' · SHA-256 '+p.fileHash+' · '+p.quantityMwh+' MWh × R$ '+p.pricePerMwh+'/MWh · total documentado R$ '+p.amount+(p.printedRateReservation?' · '+p.printedRateReservation.source:'');
  return {previousId:prior?.status==='VALIDATED'?prior.id:prior?.previous_id??null,consumerUnitId:u.id,month:c.month,costs:{noCosts:false,items:[...items,{id:resolutionId(['eva-supplier-invoice-cost-v1',u.organization_id,u.id,c.month,p.documentId,p.fileHash]),label:'NF do fornecedor · '+docs[0].original_filename,category:'SUPPLIER_INVOICE',scenario:'ACL',effect:'COST',amount:p.amount,source,taxTreatment:included?'INCLUDED':'RESERVED',...(!included?{taxReservationReason:'Valor faturado preservado. ICMS e demais tributos devem seguir as fontes e confirmações fiscais da competência; sem presumir isenção.'}:{})}]},sourceReference:[prior?.source_reference,source].filter(Boolean).join(' · ').slice(0,2000),notes:((prior?.notes??'')+' · NF preenchida pela EVA; quantidade comprada e medição preservadas separadamente. Aguarda conferência financeira.').slice(0,2000),correctionReason:'Inclusão automática da NF verificada desta unidade e competência, preservando os demais custos e as publicações.'};
 }

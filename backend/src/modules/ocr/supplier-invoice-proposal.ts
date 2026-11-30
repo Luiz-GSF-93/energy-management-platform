@@ -2,7 +2,11 @@ import {companyTaxIdentity} from './eva-preparation-policy';
 import {supplierUnitCodes,supplierUnitIdentity,SupplierUnitIdentity} from './supplier-unit-identity';
 export type {SupplierUnitIdentity} from './supplier-unit-identity';
 const normalized=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
-const supplierText=(text:string)=>normalized(text).replace(/DADOS\s+(?:DO|DOS)\s+PRODUTOS?\s*\/\s*SERVICOS?/g,'DADOS DO PRODUTO / SERVICO');
+const supplierText=(text:string)=>normalized(text).replace(/DADOS\s+(?:(?:DO|DOS)\s+)?PRODUTOS?\s*\/\s*SERVICOS?/g,'DADOS DO PRODUTO / SERVICO');
+/** Complete native DANFE shape; its labels differ from the common layout.
+ * A header alone never proves money, destination, installation or supply month. */
+const nativeFiscalLayout=(t:string)=>/\bDANFE\b/.test(t)&&/DADOS DO PRODUTO\s*\/\s*SERVI.O/.test(t)&&/VALOR TOTAL INCLUSIVE IMPOSTOS/.test(t)&&/VALOR TOTAL BRUTO DOS PRODUTOS/.test(t)&&/VALOR FISCAL ICMS/.test(t)&&/NCM\/SH\s+CST\s+CFOP\s+UN\s+QUANTIDADE/.test(t);
+const ownAccessKeys=(t:string)=>[...new Set([...t.matchAll(/\bCHAVE DE ACESSO\b[\s:]*((?:[0-9]\s*){44})(?![0-9])/g)].map(m=>m[1].replace(/\D/g,'')))].filter(k=>{let sum=0,weight=2;for(let i=42;i>=0;i--){sum+=Number(k[i])*weight;weight=weight===9?2:weight+1;}const v=11-sum%11;return Number(k[43])===(v>=10?0:v)&&k.slice(20,22)==='55';});
 /** Same bounded recipient block for native DANFE parsing and unit identification. */
 export function supplierRecipientText(text:string){
  const t=normalized(text),recipient=t.split(/DESTINAT.RIO\s*\/\s*REMETENTE/),reverse=t.split(/PROTOCOLO DE AUTORIZACAO DE USO/);
@@ -61,12 +65,13 @@ export function supplierInvoiceProposal(text:string,month:string,taxId:string,so
  const periodConfirmed=attestation?.month===month&&attestation.fileHash===source.fileHash&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(attestation.reviewId);
  // A missing printed period may be allocated by an explicit, audited decision.
  // A conflicting period remains a conflict even after an earlier confirmation.
- if(!declared.length&&!periodConfirmed||declared.some(p=>p!==month)||!(section.includes('ENERGIA ELETRICA')||section.includes('CONSUMO CONTRATADO')&&/\b2716\.?00\.?00\b/.test(section)))return null;
+ if(!declared.length&&!periodConfirmed||declared.some(p=>p!==month)||!(section.includes('ENERGIA ELETRICA')||section.includes('CONSUMO CONTRATADO')&&/\b2716\.?00\.?00\b/.test(section)||nativeFiscalLayout(t)&&/CONS LIVRE INDUSTRIAL (?:DENTRO|FORA DO)\s+ESTADO\s+2716\.00\.00\s+(?:000\s+5123|041\s+6252)\s+MWH/.test(section)))return null;
  const decimal='([0-9]{1,3}(?:\\.[0-9]{3})*,[0-9]{2,6}|[0-9]+,[0-9]{2,6})';
  const lines=Array.from(section.matchAll(new RegExp('\\bMWH\\s+'+decimal+'\\s+'+decimal+'\\s+'+decimal,'g')));
  let values:string[]|undefined=lines.length===1&&lines[0][3]!=='0,00'?[lines[0][1],lines[0][2],lines[0][3]]:undefined;
  const fiscalText=t.replace(/\s+/g,' ').replace(/\b(?:NAO|SEM)\s+ICMS A SER LANCADO E RECOLHIDO[^.]*?(?=\.|$)/g,'');
- const destinationIcms=/RESPONSABILIDADE\s+PELO\s+RECOLHIMENTO\s+DO\s+ICMS\s+FICA\s+ATRIBUIDA\s+AO\s+DESTIN(?:AT)?ARIO/.test(fiscalText)||/\bICMS A SER LANCADO E RECOLHIDO PELO DESTINATARIO DA ENERGIA NOS TERMOS DO DISPOSTO NO ARTIGO 425[- ]D DO RICMS[- ]SP\/(?:2000|2022)\b/.test(fiscalText);
+ const nativeDestinationIcms=nativeFiscalLayout(t)&&/(?:^|\n)\s*ICMS A SER LANCADO E PAGO PELO DESTINATARIO, NOS TERMOS DO ART\. 425 E\s+426 DO RICMS SP - DECRETO 66\.373, DE 22-12-2021 E PORTARIA SRE 14\/2022\./.test(t);
+ const destinationIcms=nativeDestinationIcms||/RESPONSABILIDADE\s+PELO\s+RECOLHIMENTO\s+DO\s+ICMS\s+FICA\s+ATRIBUIDA\s+AO\s+DESTIN(?:AT)?ARIO/.test(fiscalText)||/\bICMS A SER LANCADO E RECOLHIDO PELO DESTINATARIO DA ENERGIA NOS TERMOS DO DISPOSTO NO ARTIGO 425[- ]D DO RICMS[- ]SP\/(?:2000|2022)\b/.test(fiscalText);
  if(!values&&supplierDocumentKind(t)==='INVOICE'){
   const rows=Array.from(section.matchAll(/\bMWH\s+([^\n]+)/g));
   if(rows.length!==1)return null;
@@ -82,7 +87,15 @@ export function supplierInvoiceProposal(text:string,month:string,taxId:string,so
  if(!/^\d+\.\d{2}$/.test(amount)||Number(quantityMwh)<=0||Number(pricePerMwh)<=0)return null;
  const scale=(s:string)=>{const [w,f='']=s.split('.');return BigInt(w)*1000000n+BigInt(f.padEnd(6,'0'));};
  const expected=(scale(quantityMwh)*scale(pricePerMwh)*100n+500000000000n)/1000000000000n;
- if(expected!==scale(amount)/10000n)return null;
+ const difference=expected-scale(amount)/10000n;
+ // A native fiscal table can round an ICMS-inclusive unit rate while its
+ // product total, invoice total and ICMS base independently agree. Preserve
+ // every printed value and flag the discrepancy; never manufacture a rate.
+ const nativePrinted=(label:string)=>{const m=[...t.matchAll(new RegExp('(?:^|\\n)[ \t]*'+label+'\\s*\\n\\s*'+decimal+'(?=\\s|$)','g'))];return m.length===1?parse(m[0][1]):null;};
+ const abs=(v:bigint)=>v<0n?-v:v;
+ const nativeRounding=periodConfirmed&&nativeFiscalLayout(t)&&ownAccessKeys(t).length===1&&nativePrinted('VALOR FISCAL ICMS')!==null&&Number(nativePrinted('VALOR FISCAL ICMS'))>0&&nativePrinted('BASE DE CALCULO DO ICMS')===amount&&nativePrinted('VALOR TOTAL INCLUSIVE IMPOSTOS')===amount&&nativePrinted('VALOR TOTAL BRUTO DOS PRODUTOS')===amount&&abs(difference)<=100n&&abs(difference)*2000000n<=scale(quantityMwh)*100n;
+ if(difference!==0n&&!nativeRounding)return null;
+ const printedRateReservation=difference!==0n?{kind:'PRINTED_RATE_ROUNDING_REVIEW',printedQuantityMwh:quantityMwh,printedPricePerMwh:pricePerMwh,printedInvoiceAmount:amount,differenceCents:Number(difference),source:'Quantidade e preço unitário impressos apresentam diferença de arredondamento em relação ao total da NF. Total do produto, total da nota e base do ICMS conferem entre si; conferir o preço impresso antes de validar.'}:null;
  const fatura=t.match(/VALOR\s+ORIGINAL:\s*([\d.,]+),\s*VALOR\s+DO\s+DESCONTO:\s*([\d.,]+),\s*VALOR\s+L.QU[IÍ]DO:\s*([\d.,]+)/);
  const installment=t.match(/FATURA:\s*\d+\s+VENCIMENTO:\s*\d{2}\/\d{2}\/\d{4}\s+VALOR:\s*([\d.,]+)/);
  if(fatura){if(parse(fatura[1])!==amount||Number(parse(fatura[2]))!==0||parse(fatura[3])!==amount)return null;}
@@ -91,19 +104,20 @@ export function supplierInvoiceProposal(text:string,month:string,taxId:string,so
   const billing=t.match(/FATURA\s*\/\s*DUPLICATA[^\n]*\n\s*\d+\s+\d{2}\.\d{2}\.\d{4}\s+([\d.,]+)/);
   const summary=t.split('CALCULO DO IMPOSTO');
   const labeled=(label:string)=>{const matches=[...(summary[1]??'').matchAll(new RegExp('(?:^|\\n)[ \t]*'+label+'\\s*\\n\\s*'+decimal+'(?=\\s|$)','g'))];return matches.length===1?parse(matches[0][1]):null;};
+  const reconciledNativeFiscal=nativeFiscalLayout(t)&&periodConfirmed&&ownAccessKeys(t).length===1&&summary.length===2&&labeled('VALOR TOTAL INCLUSIVE IMPOSTOS')===amount&&labeled('VALOR TOTAL BRUTO DOS PRODUTOS')===amount&&['FRETE','VALOR DO SEGURO','REDUCAO','OUTROS CUSTOS ADICIONAIS','VALOR FISCAL IPI'].every(label=>labeled(label)==='0.00');
   const nativeTotal=summary.length===2&&labeled('VALOR TOTAL DA NF')===amount&&labeled('VALOR TOTAL PRODUTOS')===amount&&['VALOR DO FRETE','VALOR DO SEGURO','DESCONTO','OUTRAS DESPESAS','VALOR DO IPI'].every(label=>labeled(label)==='0.00');
   const wrappedTotal=referenceMonths.length===1&&labeled('VALOR TOTAL DA NOTA')===amount&&labeled('VALOR TOTAL DOS PRODUTOS')===amount&&['VALOR DO FRETE','VALOR DO SEGURO','DESCONTO','OUTRAS DESPESAS ACESSORIAS','VALOR DO IPI'].every(label=>labeled(label)==='0.00');
   const wrappedBilling=t.match(/(?:^|\n)\s*FATURA\s*\n\s*\d+\s*\n\s*\d{2}\/\d{2}\/\d{4}\s*\n\s*([\d.,]+)/);
   const reconciledWrapped=wrappedTotal&&wrappedBilling&&parse(wrappedBilling[1])===amount;
   const horizontalTotal=cells.length===6&&!cells.slice(0,5).some(v=>Number(parse(v))!==0)&&parse(cells[5])===amount;
-  if(!reconciledWrapped&&(supplyPeriods.length!==1||!horizontalTotal&&!nativeTotal||!billing||parse(billing[1])!==amount))return null;
+  if(!reconciledNativeFiscal&&!reconciledWrapped&&(supplyPeriods.length!==1||!horizontalTotal&&!nativeTotal||!billing||parse(billing[1])!==amount))return null;
  }
 
  // Positive ICMS explicitly printed on the reconciled total is already included.
  // A zero or absent cell never proves exemption or a final tax treatment.
  const taxSummary=t.split('CALCULO DO IMPOSTO');
  const taxCell=(label:string)=>{const matches=[...(taxSummary.length===2?taxSummary[1]:'').matchAll(new RegExp('(?:^|\\n)[ \\t]*'+label+'[ \\t]*\\n[ \\t]*'+decimal+'(?=\\s|$)','g'))];return matches.length===1?parse(matches[0][1]):null;};
- const printedIcms=taxCell('VALOR DO ICMS'),printedBase=taxCell('BASE (?:DE CALCULO DO ICMS|CALC(?:ULO)? ICMS)');
+ const printedIcms=taxCell(nativeFiscalLayout(t)?'VALOR FISCAL ICMS':'VALOR DO ICMS'),printedBase=taxCell('BASE (?:DE CALCULO DO ICMS|CALC(?:ULO)? ICMS)');
  const includedIcms=printedIcms!==null&&printedBase!==null&&scale(printedBase)===scale(amount)&&scale(printedIcms)>0n&&scale(printedIcms)<scale(printedBase);
  const taxTreatment=includedIcms&&!destinationIcms?'INCLUDED':destinationIcms&&!includedIcms?'NET_DESTINATION_ICMS':'UNCONFIRMED';
  const taxEvidence=includedIcms?{kind:destinationIcms?'CONFLICTING_ICMS':'INVOICE_ICMS_INCLUDED',source:destinationIcms?'A NF mostra ICMS positivo e também atribui recolhimento ao destinatário; conferir a composição para não duplicar tributos.':'ICMS positivo destacado na NF sobre base igual ao total faturado conciliado; imposto já incluído, sem novo acréscimo.',icmsBase:printedBase,icmsAmount:printedIcms}:null;
@@ -120,5 +134,5 @@ export function supplierInvoiceProposal(text:string,month:string,taxId:string,so
  const validKeys=[...new Set(accessKeys.filter(k=>{let sum=0,weight=2;for(let i=42;i>=0;i--){sum+=Number(k[i])*weight;weight=weight===9?2:weight+1;}const v=11-sum%11;return Number(k[43])===(v>=10?0:v)&&['55','65'].includes(k.slice(20,22));}))];
  const fiscalIdentity=validKeys.length===1?{kind:'NFE_ACCESS_KEY',key:validKeys[0]}:null;
  if(/\b(?:NF-?E|NOTA FISCAL)\s+CANCELADA\b|\bNOTA FISCAL (?:DE )?(?:DEVOLUCAO|CREDITO)\b|\bNF-?E DE AJUSTE\b/.test(t))return null;
-  return {format:'supplier-invoice-proposal-1',month,...(periodConfirmed?{periodAttestation:attestation}:{}),quantityMwh,pricePerMwh,amount,...source,...(installationIdentity?{installationIdentity}:{}),...(taxIdentity.relation==='SAME_ROOT'?{taxIdentity}:{}),nature:'DOCUMENT_PROPOSAL',reviewRequired:true,financialApproval:false,taxTreatment,fiscalIdentity,taxEvidence:taxEvidence??(destinationIcms?{kind:'DESTINATION_ICMS',source:'Informações complementares da NF: recolhimento do ICMS atribuído ao destinatário; zeros impressos não representam isenção.'}:originStatement?{kind:'ORIGIN_NON_INCIDENCE_REVIEW',source:'A NF declara não incidência de ICMS conforme art. terceiro da LC 87/96. O tratamento tributário final da unidade ainda exige revisão; não foi declarada isenção no destino.'}:null),observations:['Valores faturados da NF propostos para conferência; não comprovam pagamento ou cobertura integral por si só. Volume comprado preservado separadamente do consumo medido.',...(taxIdentity.relation==='SAME_ROOT'?[taxIdentity.reason]:[])]};
+  return {format:'supplier-invoice-proposal-1',...(nativeFiscalLayout(t)?{recognitionFormat:'DANFE_NATIVE_FISCAL_V1'}:{}),month,...(periodConfirmed?{periodAttestation:attestation}:{}),quantityMwh,pricePerMwh,amount,...source,...(installationIdentity?{installationIdentity}:{}),...(taxIdentity.relation==='SAME_ROOT'?{taxIdentity}:{}),...(printedRateReservation?{printedRateReservation}:{}),nature:'DOCUMENT_PROPOSAL',reviewRequired:true,financialApproval:false,taxTreatment,fiscalIdentity,taxEvidence:taxEvidence??(destinationIcms?{kind:'DESTINATION_ICMS',source:'Informações complementares da NF: recolhimento do ICMS atribuído ao destinatário; zeros impressos não representam isenção.'}:originStatement?{kind:'ORIGIN_NON_INCIDENCE_REVIEW',source:'A NF declara não incidência de ICMS conforme art. terceiro da LC 87/96. O tratamento tributário final da unidade ainda exige revisão; não foi declarada isenção no destino.'}:null),observations:['Valores faturados da NF propostos para conferência; não comprovam pagamento ou cobertura integral por si só. Volume comprado preservado separadamente do consumo medido.',...(printedRateReservation?[printedRateReservation.source]:[]),...(taxIdentity.relation==='SAME_ROOT'?[taxIdentity.reason]:[])]};
 }
