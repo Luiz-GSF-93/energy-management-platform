@@ -114,6 +114,13 @@ export class AutomaticIntakeWorker implements OnModuleInit,OnModuleDestroy{
          if(identityReview.accepted&&identityReview.periodAttestation)selected.periodAttestation=identityReview.periodAttestation;
         }
        }
+       // An audited identity allocation must not depend on whether the later
+       // financial table parser supports this DANFE layout. Archive the original
+       // first; quantity, price, totals and financial approval remain separate.
+       if(selected&&identityReview?.periodAttestation&&acceptedIdentityContinuation(identityReview,identityDiagnostic)){
+        matches.push({version:'automatic-intake-context-1',state:'MATCH',fileHash:i.file_hash,customerId:customer.id,unitId:selected.id,month:i.hints.month,documentType:'INVOICE_SUPPLIER',checks:{taxId:'MATCH',unit:'CONFIRMED',period:'CONFIRMED'},sourcePages:pages.map(p=>p.page),identityAttestation:identityDiagnostic,financialApproval:false});
+        continue;
+       }
        if(xml){
         const supplyMonths=fiscalSupplyMonths(xml.fiscal),month=supplyMonths.length===1?supplyMonths[0]:null;
         if(month&&(!i.hints?.month||i.hints.month===month))for(const unit of units){

@@ -151,3 +151,8 @@ describe('source-bound human supply period allocation',()=>{
  it('rejects conflicting installation and recipient',()=>{expect(supplierInvoiceProposal(missing+'\nUC: 8000001','2026-05','11222333000181',source,unit)).toBeNull();expect(supplierInvoiceProposal(missing.replace('11.222.333/0001-81','99.888.777/0001-66'),'2026-05','11222333000181',source,unit)).toBeNull();});
  it('does not infer unreadable total',()=>expect(supplierInvoiceProposal(missing.replace('1,5000 200,0000 300,00','1,5000 200,0000 500,00'),'2026-05','11222333000181',source,unit)).toBeNull());
 });
+
+describe('wrapped official DANFE product headings',()=>{
+ it.each(['DADOS DOS PRODUTOS/SERVIÇOS','DADOS  DOS  PRODUTOS / SERVIÇOS','DADOS\nDOS PRODUTOS /\nSERVIÇOS','DADOS DO\nPRODUTO/SERVIÇO'])('reads an NF with header %s without treating it as a distributor bill',header=>{const bill=text.replace('DANFE','DANFE CNPJ').replace('DADOS DO PRODUTO / SERVIÇO',header);expect(supplierDocumentKind(bill)).toBe('INVOICE');expect(run(bill)).toMatchObject({month:'2026-05',amount:'300.00'});});
+ it('does not classify an incidental product heading without DANFE as an NF',()=>expect(supplierDocumentKind(text.replace('DANFE','ANEXO'))).toBe('UNKNOWN'));
+});
