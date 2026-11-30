@@ -1,3 +1,4 @@
+import {CoreConcurrentController} from './core-concurrent.controller';
 import { AccountController } from './account.controller';
 import { AccountService } from './account.service';
 import { Module } from '@nestjs/common';
@@ -54,7 +55,7 @@ function parseExpiresIn(expiresIn: string): number {
       },
     }),
   ],
-  controllers: [AuthController, PasswordRecoveryController, AccountController],
+  controllers: [CoreConcurrentController, AuthController, PasswordRecoveryController, AccountController],
   providers: [AccountService, PasswordRecoveryService, AuthService, JwtStrategy, SupabaseService],
   exports: [AuthService, PasswordRecoveryService],
 })

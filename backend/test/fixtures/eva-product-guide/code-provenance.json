@@ -34,5 +34,11 @@
     "sha256": "33d19ae75a7673a07b09134cbede5243d27dbd5e31e5b6fb98b802b55e495230",
     "commit": "ac1f8dbfb137f2a950f02e287a8cd75a95c7d1aa",
     "fixture": "documents-33d19ae75a7673a07b09134cbede5243d27dbd5e31e5b6fb98b802b55e495230.txt"
+  },
+  {
+    "path": "frontend/app/components/PortalLicenseManagement.tsx",
+    "sha256": "6f1653cc19bf5167ec119e003ee0cf32c29defa74088abc519ef60b81b753b68",
+    "commit": "2d268e2589350b94b5e28b170c1bce24afe5d1be",
+    "fixture": "documents-6f1653cc19bf5167ec119e003ee0cf32c29defa74088abc519ef60b81b753b68.txt"
   }
 ]

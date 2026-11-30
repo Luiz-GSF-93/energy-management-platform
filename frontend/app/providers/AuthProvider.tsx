@@ -25,6 +25,7 @@ import type {
   OrganizationAuthContext,
 } from '@/app/lib/api';
 import { session, tokenClaims } from '@/app/lib/auth/session';
+import ConcurrentLicenseNotice from '@/app/components/ConcurrentLicenseNotice';
 import SessionNotice from '@/app/components/SessionNotice';
 
 type AuthStatus =
@@ -179,8 +180,10 @@ export function AuthProvider({
   useEffect(()=>{const required=()=>{setContext(null);setStatus('mfa_required');};window.addEventListener('energyos-mfa-required',required);return()=>window.removeEventListener('energyos-mfa-required',required);},[]);
 
   const logout = useCallback(() => {
+    const token=session.getAccessToken(),base=process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/,'');
+    if(token&&base&&context?.scope!=='global'&&context?.currentOrganization.subscription?.entitlements?.userModel==='concurrent')void fetch(base+'/api/v1/auth/concurrent-release',{method:'POST',keepalive:true,headers:{Authorization:'Bearer '+token}}).catch(()=>{});
     clearAuthentication();
-  }, [clearAuthentication]);
+  }, [clearAuthentication,context]);
 
   useEffect(()=>{
     const ended=()=>{clearAuthentication();window.location.replace('/auth/login');};
@@ -294,6 +297,7 @@ export function AuthProvider({
       value={value}
     >
       {status === 'authenticated' && context ? <SessionNotice context={context} /> : null}
+      {status==='authenticated'&&context?<ConcurrentLicenseNotice context={context}/>:null}
       {children}
     </AuthenticationContext.Provider>
   );

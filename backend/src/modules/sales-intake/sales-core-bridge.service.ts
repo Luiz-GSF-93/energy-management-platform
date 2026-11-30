@@ -1,3 +1,4 @@
+import {coreCustomization} from './sales-core-customization';
 import {BadRequestException,ConflictException,ForbiddenException,Injectable,NotFoundException,ServiceUnavailableException} from '@nestjs/common';
 import {ConfigService} from '@nestjs/config';
 import {createHash,timingSafeEqual} from 'node:crypto';
@@ -6,6 +7,7 @@ import {SupabaseService} from '../../services/supabase.service';
 const uuid=/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const ref=/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,119}$/;
 export function bridgeBody(action:string,input:unknown){
+ if(action==='customization')return coreCustomization(input);
  if(!input||typeof input!=='object'||Array.isArray(input))throw new BadRequestException('Protocolo de integração inválido.');
  const b=input as Record<string,unknown>;
  const fields:Record<string,string[]>={claim:['requestId'],ack:['receipt','leaseId','coreRequestId'],update:['eventId','receipt','revision','status','proposalRef','contractRef'],routing:['enabled','reason'],retry:['receipt','reason']};
@@ -32,9 +34,9 @@ export class SalesCoreBridgeService{
   let result:any;try{result=await this.db.getClient().rpc('platform_sales_core_bridge',{p_actor:actor,p_action:action,p_body:body});}catch{throw new ServiceUnavailableException('Comunicação não confirmada. Consulte o mesmo protocolo antes de repetir.');}
   if(result.error){const c=result.error.code;if(c==='42501')throw new ForbiddenException('Operação não autorizada.');if(c==='P3650')throw new ConflictException('Protocolo, versão ou prazo de processamento mudou.');if(c==='P3651')throw new NotFoundException('Solicitação comercial não localizada.');if(c==='22023')throw new BadRequestException('Dados da integração inválidos.');throw new ServiceUnavailableException('Comunicação não confirmada. Consulte o mesmo protocolo antes de repetir.');}return result.data;
  }
- async core(action:'claim'|'ack'|'update',token:unknown,input:unknown){
+ async core(action:'claim'|'ack'|'update'|'customization',token:unknown,input:unknown){
   this.authenticate(token);const body=bridgeBody(action,input);
   return this.rpc(null,action,action==='update'?{...body,digest:createHash('sha256').update(JSON.stringify(body)).digest('hex')}:body);
  }
- owner(actor:string,action:'status'|'routing'|'retry',body:unknown={}){return this.rpc(actor,action,action==='status'?{}:bridgeBody(action,body));}
+ owner(actor:string,action:'status'|'routing'|'retry'|'customizations',body:unknown={}){return this.rpc(actor,action,['status','customizations'].includes(action)?{}:bridgeBody(action,body));}
 }
