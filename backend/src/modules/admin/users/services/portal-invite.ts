@@ -14,7 +14,9 @@ export async function checkPortalInvite(client:any,input:{customerId?:string;aff
  if(customer.data?.id!==input.customerId||customer.data?.organization_id!==org||customer.data?.status!=='ACTIVE'||customer.data?.deleted_at!==null)throw new ForbiddenException('Cliente ativo não encontrado nesta organização.');
  if(capacity.data?.portalContracted!==true||license.data?.organization_id!==org||license.data?.customer_id!==input.customerId||license.data?.status!=='ACTIVE'||typeof license.data.starts!=='string'||typeof license.data.ends!=='string'||license.data.starts>now||license.data.ends<now)throw new ForbiddenException('Ative e confira a licença deste cliente antes de convidar um usuário ao Portal.');
  if(!Number.isInteger(members.count)||members.count<0||!Number.isInteger(license.data.max_users))throw new InternalServerErrorException('Uso das vagas do cliente não confirmado.');
- if(members.count>=license.data.max_users)throw new ConflictException('O limite de usuários deste cliente foi atingido. Revise sua distribuição dentro do plano.');
- if(capacity.data?.configured!==true||capacity.data?.shared!==true||capacity.data?.resource!=='users'||!Number.isInteger(capacity.data?.available)||capacity.data.available<=0)throw new ConflictException('Sem vaga de usuário disponível no plano. Solicite revisão ao administrador da plataforma.');
+ const concurrent=capacity.data?.userModel==='concurrent';
+ if(concurrent&&license.data.max_users<=0)throw new ConflictException('Não há acessos simultâneos contratados para este cliente no Portal.');
+ if(!concurrent&&members.count>=license.data.max_users)throw new ConflictException('O limite de usuários deste cliente foi atingido. Revise sua distribuição dentro do plano.');
+ if(capacity.data?.configured!==true||capacity.data?.shared!==true||capacity.data?.resource!=='users'||!Number.isInteger(capacity.data?.available)||!concurrent&&capacity.data.available<=0)throw new ConflictException('Sem vaga de usuário disponível no plano. Solicite revisão ao administrador da plataforma.');
  // The insertion carries the exclusive binding. Existing parent/child database quota triggers are the concurrent authority.
 }

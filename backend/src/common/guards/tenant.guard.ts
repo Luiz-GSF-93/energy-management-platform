@@ -1,3 +1,4 @@
+import {coreConcurrentAccess} from '../services/core-concurrent-access';
 import {assertCoreSubscription} from '../services/core-subscription-access';
 import {transientBackendError} from '../services/transient-backend-error';
 import {readDeadline} from '../services/read-deadline';
@@ -298,7 +299,7 @@ export class TenantGuard implements CanActivate {
       let portalCustomerScope;
       const portalPath=request.path.replace(/^\/api\/v1/,'');
       const identityOnly=['/auth/context','/auth/profile','/portal/access'].includes(portalPath);
-      const scopedPath=!identityOnly&&(portalPath.startsWith('/portal/')||portalPath.startsWith('/bot-energy/reports/client')||portalPath==='/organization-branding');
+      const scopedPath=!identityOnly&&((portalPath.startsWith('/portal/')||portalPath==='/auth/concurrent-heartbeat')||portalPath.startsWith('/bot-energy/reports/client')||portalPath==='/organization-branding');
       if(scopedPath&&role.name==='consulta'&&membership.affiliation_type==='external'&&multiCustomerEnabled(activeOrgId)&&(membership.exclusive_customer_id||membership.portal_scope_managed||request.headers['x-portal-customer']!==undefined)){
         const header=request.headers['x-portal-customer'];
         if(header!==undefined&&(typeof header!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(header)))throw new ForbiddenException('Contexto do cliente inválido.');
@@ -317,6 +318,7 @@ export class TenantGuard implements CanActivate {
       const permissions: string[] = memberPermissions(role.permissions,membership.permission_limit);
       this.logger.log(`[PERMISSIONS] extracted from role`);
 
+      if(coreBilling?.entitlements?.userModel==='concurrent'&&!['/auth/concurrent-release'].includes(request.path.replace(/^\/api\/v1/,'')))await coreConcurrentAccess(this.supabaseService.getClient(),activeOrgId,userId,token,false,role.name==='consulta'&&membership.affiliation_type==='external'?(portalCustomerScope?.customerId??membership.exclusive_customer_id??null):null);
       // 11. Montar TenantContext completo (PRESERVADO DO ORIGINAL + NOVO roleId)
       const tenantContext: TenantContext = {
         ...(coreBilling?{subscription:coreBilling}:{}),
