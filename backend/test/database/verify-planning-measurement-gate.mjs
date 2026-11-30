@@ -11,6 +11,7 @@ try{
  CREATE FUNCTION read_portal_financial_components_v2(text,text,text,boolean,boolean,text,text,text) RETURNS jsonb LANGUAGE sql AS $$ INSERT INTO public.planning_read_calls VALUES($6); SELECT coalesce(jsonb_agg(payload),'[]') FROM public.planning_test_publications WHERE payload->>'customerId'=$8 AND payload->>'month' BETWEEN $6 AND $7 $$;
  CREATE TABLE eva_closing_publications(id uuid,organization_id text,customer_id text,closing_id uuid,source_hash text,created_at timestamptz);
  CREATE TABLE eva_assisted_closing_versions(id uuid,organization_id text,payload_hash text,month text,report jsonb);
+ CREATE TABLE portal_closing_unit_facts(organization_id text,customer_id text,closing_id uuid,unit_id text,source_hash text,unit_body jsonb);
  CREATE TABLE document_ocr_jobs(id uuid,organization_id text,document_id text,file_hash text,state text,created_at timestamptz);
  CREATE TABLE document_ocr_results(job_id uuid,organization_id text,document_id text,file_hash text,raw_result jsonb);
  CREATE TABLE ccee_unit_authorizations(id uuid,organization_id text,customer_id text,consumer_unit_id text,status text,reviewed_at timestamptz,measurement_basis text,service_scope jsonb,valid_from date,valid_to date,revision int);
@@ -36,6 +37,8 @@ try{
  await db.query('INSERT INTO eva_assisted_closing_versions VALUES($1,\'o1\',$2,\'2026-09\',$3)',[closing,hash,JSON.stringify({units:[{id:'u1',documentId:'invoice',sourceHash:hash}]})]);
  await db.query(`INSERT INTO document_ocr_jobs VALUES($1,'o1','invoice',$2,'SUCCEEDED',now())`,[job,hash]);await db.query(`INSERT INTO document_ocr_results VALUES($1,'o1','invoice',$2,'{"content":"private OCR"}')`,[job,hash]);
  await db.exec('DELETE FROM planning_read_calls');let r=await read();check((await db.query('SELECT count(*)::int AS n FROM planning_read_calls')).rows[0].n===1);check(r.units.length===1&&r.units[0].unitId==='u1');check(r.units[0].invoice.documentId==='invoice');check(r.units[0].publications.length===1);
+ await db.query("INSERT INTO portal_closing_unit_facts VALUES('o1','c1',$1,'u1',$2,$3)",[closing,hash,JSON.stringify({id:'u1',documentId:'invoice',sourceHash:hash})]);const beforeInvoice=JSON.stringify(r);await migrate('20261377_portal_planning_invoice_reference.sql');r=await read();check(JSON.stringify(r)===beforeInvoice);
+ for(const role of ['anon','authenticated','service_role'])for(const schema of ['public','portal_scope'])check(!(await db.query("SELECT has_function_privilege($1,$2,'EXECUTE') AS v",[role,schema+'.portal_planning_invoice_reference(text,text,text,jsonb)'])).rows[0].v);
  const privateResult=(await db.query('SELECT portal_scope.energy_forecast_client_sources($1,$2,$3) AS v',['o1',client,'client'])).rows[0].v;check(JSON.stringify(privateResult)===JSON.stringify(r));
  await db.exec("INSERT INTO monthly_energy_settlements(organization_id,customer_id,consumer_unit_id,month,status) VALUES('o1','c1','u1','2025-12-01','APPROVED');DELETE FROM planning_read_calls");check((await read()).units.length===1);check((await db.query('SELECT count(*)::int AS n FROM planning_read_calls')).rows[0].n===2);await db.exec('DELETE FROM monthly_energy_settlements');
  check((await db.query("SELECT r.source_hash=portal_scope.function_signature(r.original_oid) AS valid FROM portal_scope.routines r WHERE original_name='energy_forecast_client_sources'")).rows[0].valid);
@@ -53,3 +56,4 @@ try{
  check((await db.query("SELECT proconfig FROM pg_proc WHERE proname='energy_forecast_client_sources'")).rows[0].proconfig.includes('search_path=pg_catalog'));
  console.log(JSON.stringify({ok:true,checks}));
 }finally{await db.close();}
+
