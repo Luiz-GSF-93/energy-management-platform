@@ -78,5 +78,24 @@ await db.query("UPDATE eva_assisted_closing_versions SET report=jsonb_set(report
 q=await call('list',{stage:'INPUT'});ok(q.total===1&&q.rows[0].id===id(17));
 ok((await call('status',{closingId:id(16)})).row.stage==='RETURNED');ok((await call('status',{closingId:id(12)})).row===null);
 
+
+// Queue presentation separates submitted revisions and drafts without changing handoff decisions.
+await db.exec(`CREATE TABLE documents(id text,organization_id text,customer_id text,consumer_unit_id text,document_type text,file_verified boolean,reference_month date);`);
+await db.exec(fs.readFileSync(__dirname+'/../src/database/migrations/20261376_eva_queue_actionable_groups.sql','utf8'));
+await db.query("INSERT INTO eva_closing_publication_events VALUES('org',$1,3,'PUBLISHED')",[id(90)]);
+await closing(18,id(1),8);await call('submit',command(18,111));
+const decisions=(await db.query('SELECT count(*) n FROM eva_assisted_closing_events')).rows[0].n;
+q=await call('list',{stage:'APPROVAL'},'manager','mgr');ok(q.total===0&&q.summary.approval===0);
+q=await call('list',{stage:'REVISION'});ok(q.rows.some(r=>r.id===id(18)&&r.stage==='REVISION'&&r.reviewStage==='APPROVAL'));
+ok((await call('status',{closingId:id(18)},'manager','mgr')).row.stage==='APPROVAL');
+await closing(19,id(2),9,false);await db.query("UPDATE eva_assisted_closing_versions SET month='2026-02',report=jsonb_set(report,'{preparation,percent}','75')||jsonb_build_object('missing',jsonb_build_array('Invoice not received')) WHERE id=$1",[id(19)]);
+q=await call('list',{stage:'DRAFT'});ok(q.total===1&&q.rows[0].id===id(19));ok(q.rows[0].pendingReasons[0]==='Invoice not received');ok((await call('list',{stage:'INPUT'})).total===0);
+ok((await call('status',{closingId:id(19)})).row.stage==='INPUT');
+await db.query("INSERT INTO documents VALUES('invoice','other','foreign',$1,'INVOICE_DISTRIBUTOR',true,'2026-02-01')",[id(2)]);ok((await call('list',{stage:'DRAFT'})).total===1);
+await db.query("INSERT INTO documents VALUES('invoice2','org','customer',$1,'INVOICE_DISTRIBUTOR',false,'2026-02-01')",[id(2)]);ok((await call('list',{stage:'DRAFT'})).total===1);
+await db.exec("UPDATE documents SET file_verified=true WHERE id='invoice2'");q=await call('list',{stage:'INPUT'});ok(q.total===1&&q.rows[0].id===id(19));ok((await call('list',{stage:'DRAFT'})).total===0);
+ok((await db.query('SELECT count(*) n FROM eva_assisted_closing_events')).rows[0].n===decisions+1);
+for(const role of ['anon','authenticated','service_role'])ok(!(await db.query("SELECT has_function_privilege($1,'eva_document_review_display_rows(text)','EXECUTE') v",[role])).rows[0].v);
 console.log('Document review queue SQL:',checks,'checks passed');
 }finally{await db.close()}})().catch(e=>{console.error(e);process.exitCode=1});
+

@@ -15,6 +15,7 @@ on:
       - 'backend/src/database/migrations/20261302_eva_document_review_queue.sql'
       - 'backend/src/database/migrations/20261303_eva_published_review_priority.sql'
       - 'backend/src/database/migrations/20261306_eva_queue_rejected_visibility.sql'
+      - 'backend/src/database/migrations/20261376_eva_queue_actionable_groups.sql'
       - 'backend/test/eva-document-review-queue.cjs'
       - 'frontend/app/components/EvaDocumentReviewQueue.tsx'
       - 'frontend/app/backoffice/contracts/eva-guided-questions.ts'
@@ -51,3 +52,4 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
+
