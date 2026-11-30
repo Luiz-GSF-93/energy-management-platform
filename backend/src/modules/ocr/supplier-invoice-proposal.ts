@@ -59,9 +59,11 @@ export function supplierInvoiceProposal(text:string,month:string,taxId:string,so
  const section=energyRows.includes('MWH')?energyRows:nativeRows.length===2?nativeRows[1].split('CALCULO DO IMPOSTO')[0]:'',months=['JANEIRO','FEVEREIRO','MARCO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
  const periods=Array.from(section.matchAll(/FORNECIDA\s+NO\s+M.S\s+DE\s+([A-Z]+)\/(20\d{2})/g));
  const references=Array.from(t.matchAll(/FATURAMENTO\s+REF\s+(0?[1-9]|1[0-2])\/(20\d{2})/g));
- const referenceMonths=Array.from(t.matchAll(/\bMES\s+DE\s+REFERENCIA\s*[:.]?\s*(0?[1-9]|1[0-2])\/(20\d{2})\b/g));
+ // A labelled fiscal supply reference may print a two-digit year (06/26).
+ // Normalize only that explicit field; arbitrary issue/due dates never prove supply.
+ const referenceMonths=Array.from(t.matchAll(/\bMES\s+DE\s+REFERENCIA\s*[:.]?\s*(0?[1-9]|1[0-2])\/(20\d{2}|\d{2})\b/g));
  const supplyPeriods=Array.from(t.matchAll(/PERIODO DE SUPRIMENTO\s*\/\s*FORNECIMENTO:\s*(0?[1-9]|1[0-2])\/(20\d{2})/g));
- const declared=[...supplyPeriods.map(p=>p[2]+'-'+p[1].padStart(2,'0')),...periods.map(p=>p[2]+'-'+String(months.indexOf(p[1])+1).padStart(2,'0')),...references.map(p=>p[2]+'-'+p[1].padStart(2,'0')),...referenceMonths.map(p=>p[2]+'-'+p[1].padStart(2,'0'))];
+ const declared=[...supplyPeriods.map(p=>p[2]+'-'+p[1].padStart(2,'0')),...periods.map(p=>p[2]+'-'+String(months.indexOf(p[1])+1).padStart(2,'0')),...references.map(p=>p[2]+'-'+p[1].padStart(2,'0')),...referenceMonths.map(p=>(p[2].length===2?'20'+p[2]:p[2])+'-'+p[1].padStart(2,'0'))];
  const billingPeriod=!declared.length?supplierBillingPeriod(t):null;
  const attestation=unitIdentity?.periodAttestation;
  const periodConfirmed=attestation?.month===month&&attestation.fileHash===source.fileHash&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(attestation.reviewId);
