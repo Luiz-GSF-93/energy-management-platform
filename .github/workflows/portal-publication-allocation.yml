@@ -11,12 +11,14 @@ on:
       - 'backend/src/database/migrations/20261372*'
       - 'backend/src/database/migrations/20261373*'
       - 'backend/src/database/migrations/20261374*'
+      - 'backend/src/database/migrations/20261375*'
       - 'backend/test/database/verify-portal-unit-publications.mjs'
       - 'backend/test/database/verify-portal-invoice-materialization.mjs'
       - 'backend/test/database/verify-supplier-confirmed-allocation.mjs'
       - 'backend/test/database/verify-planning-source-years.mjs'
       - 'backend/test/database/verify-portal-query-timeout.mjs'
       - 'backend/test/database/verify-portal-ready-facts.mjs'
+      - 'backend/test/database/verify-planning-measurement-gate.mjs'
       - '.github/workflows/portal-publication-allocation.yml'
 permissions:
   contents: read
@@ -40,5 +42,6 @@ jobs:
       - run: node test/database/verify-planning-source-years.mjs
       - run: node test/database/verify-portal-query-timeout.mjs
       - run: node test/database/verify-portal-ready-facts.mjs
+      - run: node test/database/verify-planning-measurement-gate.mjs
       - run: npm test -- --runInBand --runTestsByPath src/modules/portal-workspace/automatic-intake-context.spec.ts src/modules/portal-workspace/automatic-intake.worker.spec.ts src/modules/portal-workspace/identity-continuation.spec.ts src/modules/ocr/supplier-invoice-proposal.spec.ts src/modules/ocr/source-preparation.service.spec.ts src/modules/portal-workspace/portal-presentation.spec.ts src/modules/energy-prices/energy-price-dashboard.spec.ts
       - run: npm run build
