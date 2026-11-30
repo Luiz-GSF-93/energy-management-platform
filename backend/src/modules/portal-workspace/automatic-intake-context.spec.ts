@@ -59,3 +59,6 @@ describe('audited supplier allocation in intake',()=>{
  it('requires selected unit and matching immutable original',()=>{expect(run(missing,[{...unit,periodAttestation:att}],{unitId:'unit',month:'2026-05'})).toMatchObject({state:'MATCH',month:'2026-05',unitId:'unit'});expect(run(missing,[{...unit,periodAttestation:att}]).state).toBe('REVIEW_REQUIRED');expect(run(missing,[{...unit,periodAttestation:{...att,fileHash:'b'.repeat(64)}}],{unitId:'unit',month:'2026-05'}).state).toBe('REVIEW_REQUIRED');});
  it('keeps a source conflict unresolved',()=>expect(run(nf.replace('maio/2026','abril/2026'),[{...unit,periodAttestation:att}],{unitId:'unit',month:'2026-05'}).state).toBe('REVIEW_REQUIRED'));
 });
+
+// Policy and source precedence are shared by intake and financial parsing.
+it('keeps an explicit supply month ahead of issue-date fallback',()=>{const t='DANFE CNPJ DESTINATARIO/REMETENTE\nData de emissão\n05.06.2026\nDADOS DO PRODUTO / SERVICO';expect(intakeMonthCandidates(t)).toEqual(['2026-05']);expect(intakeMonthCandidates(t+'\nCompetência: 04/2026')).toEqual(['2026-04']);});

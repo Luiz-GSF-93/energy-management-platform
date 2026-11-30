@@ -1,3 +1,4 @@
+import {supplierBillingPeriod} from '../ocr/supplier-billing-period';
 import {SupplierPeriodAttestation} from '../ocr/supplier-unit-identity';
 import {invoiceIdentityText} from '../ocr/invoice-identity-preflight';
 import {supplierDocumentKind,supplierInvoiceProposal} from '../ocr/supplier-invoice-proposal';
@@ -15,6 +16,7 @@ export function intakeMonthCandidates(text:string){
  const add=(year:string,month:number)=>{if(/^20\d{2}$/.test(year)&&month>=1&&month<=12)months.add(year+'-'+String(month).padStart(2,'0'));};
  for(const m of t.matchAll(/\b(JAN[A-Z]*|FEV[A-Z]*|MAR[A-Z]*|ABR[A-Z]*|MAI[A-Z]*|JUN[A-Z]*|JUL[A-Z]*|AGO[A-Z]*|SET[A-Z]*|OUT[A-Z]*|NOV[A-Z]*|DEZ[A-Z]*)\s*[/.-]\s*(20\d{2})\b/g))add(m[2],names.indexOf(m[1].slice(0,3))+1);
  for(const m of t.matchAll(/(?:COMPETENCIA|REFERENCIA|REF\s*[:.]?\s*MES\s*\/\s*ANO|MES\s*\/\s*ANO|FATURAMENTO\s+REF|PERIODO DE SUPRIMENTO\s*\/\s*FORNECIMENTO)\s*[:.]?\s*(0?[1-9]|1[0-2])\/(20\d{2})\b/g))add(m[2],Number(m[1]));
+ if(!months.size&&supplierDocumentKind(text)==='INVOICE'){const inferred=supplierBillingPeriod(text);if(inferred)months.add(inferred.month);}
  return [...months].sort();
 }
 
