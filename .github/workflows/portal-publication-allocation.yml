@@ -10,6 +10,8 @@ on:
       - 'backend/src/database/migrations/20261371*'
       - 'backend/src/database/migrations/20261378*'
       - 'backend/src/database/migrations/20261379*'
+      - 'backend/src/database/migrations/20261380*'
+      - 'backend/test/database/verify-closing-future-cost-consistency.mjs'
       - 'backend/test/database/verify-intake-lease-heartbeat.mjs'
       - 'backend/src/database/migrations/20261372*'
       - 'backend/src/database/migrations/20261373*'
@@ -44,6 +46,7 @@ jobs:
       - run: node test/database/verify-portal-invoice-materialization.mjs
       - run: node test/database/verify-supplier-confirmed-allocation.mjs
       - run: node test/database/verify-intake-lease-heartbeat.mjs
+      - run: node test/database/verify-closing-future-cost-consistency.mjs
       - run: node test/database/verify-planning-source-years.mjs
       - run: node test/database/verify-portal-query-timeout.mjs
       - run: node test/database/verify-portal-ready-facts.mjs
