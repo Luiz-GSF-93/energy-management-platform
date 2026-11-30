@@ -1,6 +1,9 @@
 import {companyTaxIdentity} from './eva-preparation-policy';
 
-export type SupplierUnitIdentity={unitNumber:string;address:string;aliases?:string[];auditedAddresses?:string[]};
+/** This value comes only from the source-bound internal review RPC, never from
+ * an upload form or a filename. It confirms allocation, not financial values. */
+export type SupplierPeriodAttestation={month:string;fileHash:string;reviewId:string};
+export type SupplierUnitIdentity={unitNumber:string;address:string;aliases?:string[];auditedAddresses?:string[];periodAttestation?:SupplierPeriodAttestation};
 const compact=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 
 /** DANFE cells can put CEP/bairro before the street. Compare a complete street

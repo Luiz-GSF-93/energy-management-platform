@@ -138,3 +138,16 @@ it('does not confuse a complete NF3e distributor bill with a contract or a suppl
  expect(supplierDocumentKind('MINUTA DE CONTRATO CONTRATANTE CLAUSULA\n'+bill)).toBe('CONTRACT');
  expect(supplierDocumentKind('MINUTA DE CONTRATO CONTRATANTE CLAUSULA')).toBe('CONTRACT');
 });
+
+describe('source-bound human supply period allocation',()=>{
+ const reviewId='10000000-0000-4000-8000-000000000001';
+ const unit={unitNumber:'9000001',address:'Rua da Unidade 123',auditedAddresses:['Avenida da Matriz 900'],periodAttestation:{month:'2026-05',fileHash:source.fileHash,reviewId}};
+ const missing=text.replace('02/06/2026','02/06/2026\nAvenida da Matriz 900').replace('fornecida no mês de maio/2026','fornecida conforme contrato');
+ it('uses confirmed month only for unchanged reconciled NF',()=>expect(supplierInvoiceProposal(missing,'2026-05','11222333000181',source,unit)).toMatchObject({month:'2026-05',amount:'300.00',financialApproval:false}));
+ it('requires a confirmed allocation',()=>expect(supplierInvoiceProposal(missing,'2026-05','11222333000181',source,{...unit,periodAttestation:undefined})).toBeNull());
+ it('rejects changed original',()=>expect(supplierInvoiceProposal(missing,'2026-05','11222333000181',{...source,fileHash:'b'.repeat(64)},unit)).toBeNull());
+ it('rejects another selected month',()=>expect(supplierInvoiceProposal(missing,'2026-06','11222333000181',source,unit)).toBeNull());
+ it('preserves conflicting printed period',()=>expect(supplierInvoiceProposal(missing.replace('conforme contrato','no mês de abril/2026'),'2026-05','11222333000181',source,unit)).toBeNull());
+ it('rejects conflicting installation and recipient',()=>{expect(supplierInvoiceProposal(missing+'\nUC: 8000001','2026-05','11222333000181',source,unit)).toBeNull();expect(supplierInvoiceProposal(missing.replace('11.222.333/0001-81','99.888.777/0001-66'),'2026-05','11222333000181',source,unit)).toBeNull();});
+ it('does not infer unreadable total',()=>expect(supplierInvoiceProposal(missing.replace('1,5000 200,0000 300,00','1,5000 200,0000 500,00'),'2026-05','11222333000181',source,unit)).toBeNull());
+});

@@ -111,6 +111,7 @@ export class AutomaticIntakeWorker implements OnModuleInit,OnModuleDestroy{
         if(identityDiagnostic){identityReview=await this.rpc('eva_intake_identity_resume_proof',{p_id:job.id,p_token:job.token,p_diagnostic:identityDiagnostic});if(identityReview.rejected)return;
          if(identityReview.accepted&&identityReview.unitCode)selected.aliases=[...new Set([...selected.aliases,identityReview.unitCode])];
          if(identityReview.accepted&&identityReview.address)selected.auditedAddresses=[identityReview.address];
+         if(identityReview.accepted&&identityReview.periodAttestation)selected.periodAttestation=identityReview.periodAttestation;
         }
        }
        if(xml){
@@ -122,7 +123,7 @@ export class AutomaticIntakeWorker implements OnModuleInit,OnModuleDestroy{
         }
         continue;
        }
-       const proof=automaticIntakeContext(pages,customer,units,i.file_hash,i.hints);if(proof.state==='MATCH'&&(!raw||automaticOcrIdentityConfidence(raw,proof,customer,units.find((u:any)=>u.id===proof.unitId))||proof.unitId===selected?.id&&acceptedIdentityContinuation(identityReview,identityDiagnostic)))matches.push(proof);
+       const proof=automaticIntakeContext(pages,customer,units,i.file_hash,i.hints);if(proof.state==='MATCH'&&(!raw||automaticOcrIdentityConfidence(raw,proof,customer,units.find((u:any)=>u.id===proof.unitId))||proof.unitId===selected?.id&&acceptedIdentityContinuation(identityReview,identityDiagnostic)))matches.push({...proof,...(identityReview?.accepted&&identityReview.periodAttestation?{identityAttestation:identityDiagnostic}:{})});
       }
       if(matches.length!==1&&partialDigitalIdentity){await transition('need_ocr',{note:'A parte digital não identificou a unidade de forma única. Uma única leitura OCR será usada para conferir o original completo.'});return;}
       if(matches.length!==1){const fields=identityDiagnostic?.fields?.filter((f:any)=>f.status!=='MATCH'&&!(identityDiagnostic.documentType==='INVOICE_SUPPLIER'&&f.key==='unit'&&Array.isArray(f.found)&&f.found.length===0));await transition('review',{note:fields?.length?'Confira '+fields.map((f:any)=>f.label+': '+(f.status==='MISMATCH'?'diferente do cadastro':'não comprovado')).join('; ')+'. A leitura e suas respostas foram preservadas.':'A leitura está disponível. Selecione o cliente, a unidade e a competência para conferir os campos do original.',diagnostic:{stage:'IDENTIFICATION',code:'IDENTITY_REVIEW_REQUIRED'}});if(identityDiagnostic?.fingerprint)await this.rpc('eva_intake_continue_requested',{p_id:job.id,p_fingerprint:identityDiagnostic.fingerprint});return;}
