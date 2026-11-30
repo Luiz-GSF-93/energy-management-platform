@@ -2,13 +2,14 @@ import {companyTaxIdentity} from './eva-preparation-policy';
 import {supplierUnitCodes,supplierUnitIdentity,SupplierUnitIdentity} from './supplier-unit-identity';
 export type {SupplierUnitIdentity} from './supplier-unit-identity';
 const normalized=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+const supplierText=(text:string)=>normalized(text).replace(/DADOS\s+(?:DO|DOS)\s+PRODUTOS?\s*\/\s*SERVICOS?/g,'DADOS DO PRODUTO / SERVICO');
 /** Same bounded recipient block for native DANFE parsing and unit identification. */
 export function supplierRecipientText(text:string){
  const t=normalized(text),recipient=t.split(/DESTINAT.RIO\s*\/\s*REMETENTE/),reverse=t.split(/PROTOCOLO DE AUTORIZACAO DE USO/);
  return recipient.length===2?recipient[1].split(/FATURA\s*\/\s*DUPLICATAS?|(?:^|\n)\s*FATURA\b|CALCULO DO IMPOSTO|DADOS DO PRODUTO/)[0]:reverse.length===2?reverse[1].split(/CALCULO DO IMPOSTO/)[0]:'';
 }
 export function supplierDocumentKind(text:string):'INVOICE'|'CONTRACT'|'UNKNOWN'{
- const t=normalized(text).replace(/DADOS DOS PRODUTOS\s*\/\s*SERVICOS/g,'DADOS DO PRODUTO / SERVICO');
+ const t=supplierText(text);
  if(/\bDANFE\b/.test(t)&&/DADOS DO PRODUTO\s*\/\s*SERVI.O/.test(t)&&/CNPJ/.test(t))return 'INVOICE';
  // NF3e bills legitimately mention "contrato" and "demanda contratada".
  // A fiscal heading plus the full billing structure takes precedence over
@@ -21,7 +22,7 @@ export function supplierDocumentKind(text:string):'INVOICE'|'CONTRACT'|'UNKNOWN'
 }
 /** Local DANFE evidence. It never attests payment, monthly allocation or tax exemption. */
 export function supplierInvoiceProposal(text:string,month:string,taxId:string,source:{documentId:string;fileHash:string},unitIdentity?:SupplierUnitIdentity){
- const t=normalized(text).replace(/DADOS DOS PRODUTOS\s*\/\s*SERVICOS/g,'DADOS DO PRODUTO / SERVICO'),digits=(s:string)=>s.replace(/\D/g,'');
+ const t=supplierText(text),digits=(s:string)=>s.replace(/\D/g,'');
  if(!/^[a-f0-9]{64}$/.test(source.fileHash)||digits(taxId).length!==14)return null;
  const recipient=t.split(/DESTINAT.RIO\s*\/\s*REMETENTE/);
  const reverse=t.split(/PROTOCOLO DE AUTORIZACAO DE USO/);
