@@ -81,6 +81,7 @@ ok((await call('status',{closingId:id(16)})).row.stage==='RETURNED');ok((await c
 
 // Queue presentation separates submitted revisions and drafts without changing handoff decisions.
 await db.exec(`CREATE TABLE documents(id text,organization_id text,customer_id text,consumer_unit_id text,document_type text,file_verified boolean,reference_month date);`);
+const formatted=(await db.query("SELECT pg_get_functiondef('public.eva_document_review_queue(text,text,text,text,jsonb)'::regprocedure) d")).rows[0].d.replace('WITH rows AS MATERIALIZED(SELECT x FROM','WITH rows AS MATERIALIZED(\n SELECT x FROM').replace('FROM(SELECT x FROM public.eva_document_review_rows','FROM(SELECT x\n FROM public.eva_document_review_rows').replace("'input',(SELECT count(*)", "'input',(\n SELECT count(*)");await db.exec(formatted);
 await db.exec(fs.readFileSync(__dirname+'/../src/database/migrations/20261376_eva_queue_actionable_groups.sql','utf8'));
 await db.query("INSERT INTO eva_closing_publication_events VALUES('org',$1,3,'PUBLISHED')",[id(90)]);
 await closing(18,id(1),8);await call('submit',command(18,111));
