@@ -1,7 +1,8 @@
+import {SupplierPeriodAttestation} from '../ocr/supplier-unit-identity';
 import {invoiceIdentityText} from '../ocr/invoice-identity-preflight';
 import {supplierDocumentKind,supplierInvoiceProposal} from '../ocr/supplier-invoice-proposal';
 
-export type IntakeUnit={id:string;customer_id:string;consumer_unit_number:string;address:string;aliases?:string[];auditedAddresses?:string[]};
+export type IntakeUnit={id:string;customer_id:string;consumer_unit_number:string;address:string;aliases?:string[];auditedAddresses?:string[];periodAttestation?:SupplierPeriodAttestation};
 export type IntakeCustomer={id:string;document:string;company_name:string};
 export type IntakePage={page:number;text:string};
 const compact=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
@@ -21,12 +22,14 @@ export function automaticIntakeContext(pages:IntakePage[],customer:IntakeCustome
  const review=(reason:string,candidates:unknown[]=[])=>({state:'REVIEW_REQUIRED' as const,reason,candidates});
  if(!/^[a-f0-9]{64}$/.test(hash)||!pages.length||pages.length>100||pages.some(p=>!Number.isInteger(p.page)||p.page<1||typeof p.text!=='string')||pages.reduce((n,p)=>n+p.text.length,0)>2097152||!customer?.id||!customer.document||units.length>100||units.some(u=>u.customer_id!==customer.id))return review('A fonte ou o escopo do cliente exige conferência.');
  const text=pages.map(p=>p.text).join('\n'),months=intakeMonthCandidates(text);
+ const selected=units.find(u=>u.id===hints.unitId),attested=selected?.periodAttestation;
+ if(!months.length&&attested?.fileHash===hash&&attested.month===hints.month&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(attested.reviewId))months.push(attested.month);
  if(!months.length||months.length>12)return review('Não consegui comprovar uma competência de fornecimento no arquivo. Data de emissão ou vencimento não substitui mês de referência.');
  const kind=supplierDocumentKind(text),matches:any[]=[];
  if(kind==='CONTRACT')return review('O arquivo contém um contrato. Confira seu tipo e vigência; ele não será tratado como fatura.');
  for(const month of months)for(const unit of units){
   if(kind==='INVOICE'){
-   const proposal=supplierInvoiceProposal(text,month,customer.document,{documentId:'pending-intake',fileHash:hash},{unitNumber:unit.consumer_unit_number,address:unit.address,aliases:unit.aliases,auditedAddresses:unit.auditedAddresses});
+   const proposal=supplierInvoiceProposal(text,month,customer.document,{documentId:'pending-intake',fileHash:hash},{unitNumber:unit.consumer_unit_number,address:unit.address,aliases:unit.aliases,auditedAddresses:unit.auditedAddresses,periodAttestation:unit.periodAttestation});
    if(!proposal)continue;
    // Require the supplied installation even for a single registered unit;
    // neither the fiscal CNPJ nor the upload filename proves delivery.
@@ -37,9 +40,9 @@ export function automaticIntakeContext(pages:IntakePage[],customer:IntakeCustome
    if(proof.state==='MATCH')matches.push({unitId:unit.id,month,documentType:'INVOICE_DISTRIBUTOR',checks:proof.checks,...(proof.taxIdentity?{taxIdentity:proof.taxIdentity,reservations:proof.reservations}:{}),sourcePages:pages.map(p=>p.page)});
   }
  }
- const selected=matches.filter(m=>(!hints.unitId||m.unitId===hints.unitId)&&(!hints.month||m.month===hints.month));
- if(selected.length!==1)return review(matches.length?'Mais de um vínculo ou competência corresponde ao arquivo. Confirme somente o vínculo correto.':'O conteúdo não comprova o vínculo e a competência dentro deste cliente.',matches);
- const match=selected[0];
+ const selectedMatches=matches.filter(m=>(!hints.unitId||m.unitId===hints.unitId)&&(!hints.month||m.month===hints.month));
+ if(selectedMatches.length!==1)return review(matches.length?'Mais de um vínculo ou competência corresponde ao arquivo. Confirme somente o vínculo correto.':'O conteúdo não comprova o vínculo e a competência dentro deste cliente.',matches);
+ const match=selectedMatches[0];
  if(hints.unitId&&hints.unitId!==match.unitId||hints.month&&hints.month!==match.month)return review('A seleção informada diverge da identidade ou competência do documento.',matches);
  return {state:'MATCH' as const,...match,fileHash:hash,customerId:customer.id,version:'automatic-intake-context-1'};
 }
@@ -56,6 +59,6 @@ export function automaticOcrIdentityConfidence(raw:any,proof:any,customer:Intake
  const [year,month]=proof.month.split('-'),fullNames=['JANEIRO','FEVEREIRO','MARCO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
  if(![month+year,names[Number(month)-1]+year,fullNames[Number(month)-1]+year].some(proven))return false;
  if(proof.documentType==='INVOICE_DISTRIBUTOR')return [unit.consumer_unit_number,...(unit.aliases??[])].some(proven)&&proven(unit.address);
- const proposal=supplierInvoiceProposal(raw.content,proof.month,customer.document,{documentId:'pending-intake',fileHash:proof.fileHash},{unitNumber:unit.consumer_unit_number,address:unit.address,aliases:unit.aliases,auditedAddresses:unit.auditedAddresses});
+ const proposal=supplierInvoiceProposal(raw.content,proof.month,customer.document,{documentId:'pending-intake',fileHash:proof.fileHash},{unitNumber:unit.consumer_unit_number,address:unit.address,aliases:unit.aliases,auditedAddresses:unit.auditedAddresses,periodAttestation:unit.periodAttestation});
  return !!proposal&&[proposal.quantityMwh,proposal.pricePerMwh,proposal.amount].every(proven);
 }

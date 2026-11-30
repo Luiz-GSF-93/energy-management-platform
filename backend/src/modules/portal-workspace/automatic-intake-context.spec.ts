@@ -52,3 +52,10 @@ it('recognizes an audited installation in the OCR header band under production s
 });
 
 it('selects each branch by CNPJ and its own address when neither supplier NF prints a UC',()=>{const units=[unit,{...unit,id:'branch',consumer_unit_number:'7654321',address:'Avenida da Outra Unidade 987'}];expect(run(nf,units)).toMatchObject({state:'MATCH',unitId:'unit'});expect(run(nf.replace('Rua Exemplo 123','Avenida da Outra Unidade 987'),units)).toMatchObject({state:'MATCH',unitId:'branch'});expect(run(nf,[unit,{...unit,id:'ambiguous'}]).state).toBe('REVIEW_REQUIRED');});
+
+describe('audited supplier allocation in intake',()=>{
+ const att={month:'2026-05',fileHash:'a'.repeat(64),reviewId:'10000000-0000-4000-8000-000000000001'};
+ const missing=nf.replace('fornecida no mês de maio/2026','fornecida conforme contrato');
+ it('requires selected unit and matching immutable original',()=>{expect(run(missing,[{...unit,periodAttestation:att}],{unitId:'unit',month:'2026-05'})).toMatchObject({state:'MATCH',month:'2026-05',unitId:'unit'});expect(run(missing,[{...unit,periodAttestation:att}]).state).toBe('REVIEW_REQUIRED');expect(run(missing,[{...unit,periodAttestation:{...att,fileHash:'b'.repeat(64)}}],{unitId:'unit',month:'2026-05'}).state).toBe('REVIEW_REQUIRED');});
+ it('keeps a source conflict unresolved',()=>expect(run(nf.replace('maio/2026','abril/2026'),[{...unit,periodAttestation:att}],{unitId:'unit',month:'2026-05'}).state).toBe('REVIEW_REQUIRED'));
+});

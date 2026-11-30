@@ -1,0 +1,35 @@
+name: Portal unit publications and supplier allocation
+on:
+  pull_request:
+    paths:
+      - 'backend/src/modules/portal-workspace/**'
+      - 'backend/src/modules/ocr/supplier-*'
+      - 'backend/src/modules/ocr/source-preparation.service*'
+      - 'backend/src/database/migrations/20261369*'
+      - 'backend/src/database/migrations/20261370*'
+      - 'backend/src/database/migrations/20261371*'
+      - 'backend/test/database/verify-portal-unit-publications.mjs'
+      - 'backend/test/database/verify-portal-invoice-materialization.mjs'
+      - 'backend/test/database/verify-supplier-confirmed-allocation.mjs'
+      - '.github/workflows/portal-publication-allocation.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: node test/database/verify-portal-unit-publications.mjs
+      - run: node test/database/verify-portal-invoice-materialization.mjs
+      - run: node test/database/verify-supplier-confirmed-allocation.mjs
+      - run: npm test -- --runInBand --runTestsByPath src/modules/portal-workspace/automatic-intake-context.spec.ts src/modules/portal-workspace/automatic-intake.worker.spec.ts src/modules/portal-workspace/identity-continuation.spec.ts src/modules/ocr/supplier-invoice-proposal.spec.ts src/modules/ocr/source-preparation.service.spec.ts src/modules/portal-workspace/portal-presentation.spec.ts src/modules/energy-prices/energy-price-dashboard.spec.ts
+      - run: npm run build
