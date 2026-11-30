@@ -40,3 +40,11 @@ test('cache failures preserve authenticated source fallback and never fabricate 
  assert.equal(await cache.get(f.c,f.documents[0]),null);assert.equal(await cache.put(f.c,f.documents[0],[{page:1,text:'Synthetic text only.'}]),false);
  await assert.rejects(cache.put(f.c,f.documents[0],[{page:0,text:'Wrong page.'}]));
 });
+
+test('production Docker copy set contains every relative runtime module dependency',async()=>{
+ const{readFile}=await import('node:fs/promises'),{posix}=await import('node:path');
+ const docker=await readFile(new URL('Dockerfile',import.meta.url),'utf8'),copied=new Set();
+ for(const line of docker.split('\n'))if(line.startsWith('COPY '))for(const name of line.trim().split(/\s+/).slice(1,-1))if(name.endsWith('.mjs')&&!name.startsWith('--'))copied.add(name);
+ assert(copied.has('eva-library.mjs'));
+ for(const name of copied){const source=await readFile(new URL(name,import.meta.url),'utf8');for(const match of source.matchAll(/(?:from\s*|import\s*\(\s*|import\s*)['"](\.[^'"]+\.mjs)['"]/g)){const target=posix.normalize(posix.join(posix.dirname(name),match[1]));assert(copied.has(target),'Missing production runtime module: '+name+' -> '+target);}}
+});
