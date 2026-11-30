@@ -131,14 +131,39 @@ export function verifiedGlobalPreparation(evidence:AiEvidence[],advice:any){
 /** A draft may use independent original identity plus fully reconciled financial
  * transcription when generic OCR identity fields are absent. This never approves
  * a financial record, edits OCR confidence, or accepts an uncertain amount. */
-export function documentedInvoiceProposalReady(raw:any,layout:any,identity:any){
- if(!sourcePreparationEnabled()||identity?.state!=='MATCH'||!/^[a-f0-9]{64}$/.test(identity.fileHash??'')||layout?.reconciliation?.state!=='MATCH')return false;
+export function documentedInvoiceProposalEvidence(raw:any,layout:any,identity:any){
+ const denied=()=>({ready:false,corroboratedCredits:[] as any[],unusedRateReservations:[] as any[],observations:[] as string[]});
+ if(!sourcePreparationEnabled()||identity?.state!=='MATCH'||!/^[a-f0-9]{64}$/.test(identity.fileHash??'')||layout?.reconciliation?.state!=='MATCH')return denied();
  const taxes=layout.taxReconciliation?.checks;
- if(!Array.isArray(taxes)||['icmsAmount','pisAmount','cofinsAmount'].some(key=>taxes.filter(t=>t.key===key&&t.state==='MATCH_EXTRACTED'&&t.declared!==null&&t.declared===t.extracted).length!==1))return false;
+ if(!Array.isArray(taxes)||['icmsAmount','pisAmount','cofinsAmount'].some(key=>taxes.filter(t=>t.key===key&&t.state==='MATCH_EXTRACTED'&&t.declared!==null&&t.declared===t.extracted).length!==1))return denied();
  const operations=list(layout.operations),rows=operations.filter(r=>['CHARGE','CREDIT'].includes(r.role));
- if(!rows.length||rows.length>80||operations.some(r=>r.role==='UNKNOWN')||new Set(rows.map(r=>r.source)).size!==rows.length)return false;
+ if(!rows.length||rows.length>80||operations.some(r=>r.role==='UNKNOWN')||new Set(rows.map(r=>r.source)).size!==rows.length)return denied();
  const verified=(f:any)=>{const p=globalFieldEvidence(raw,f);return p.filled&&p.confidence!==null&&p.confidence>0.85;};
- const totals=operations.filter(r=>r.component==='TOTAL_A_PAGAR');
- if(totals.length!==1||!verified(totals[0].fields.amount)||!/^\d+(?:\.\d{1,2})?$/.test(totals[0].fields.amount.decimal??''))return false;
- return rows.every(r=>r.source&&!list(r.issues).some(i=>['UNVERIFIED_SOURCE','MERGED_OR_DUPLICATE_CELL','UNMAPPED_COMPONENT','UNMAPPED_COLUMN'].includes(i))&&!['DIVERGENT','DIFFERENCE'].includes(r.arithmetic?.state)&&verified(r.fields.description)&&verified(r.fields.amount)&&/^-?\d+(?:\.\d{1,2})?$/.test(r.fields.amount.decimal??'')&&['quantity','unit','aneelRate','grossRate','icmsAmount','pisAmount','cofinsAmount'].every(key=>!r.fields[key]?.text?.trim()||verified(r.fields[key])));
+ const totals=operations.filter(r=>r.component==='TOTAL_A_PAGAR'),decimal=(v:any)=>typeof v==='string'&&/^-?(0|[1-9][0-9]{0,11})(\.\d{1,2})?$/.test(v);
+ if(totals.length!==1||!verified(totals[0].fields.amount)||!decimal(totals[0].fields.amount.decimal)||totals[0].fields.amount.decimal.startsWith('-'))return denied();
+ const cents=(v:string)=>{const [w,f='']=v.replace('-','').split('.');return (BigInt(w)*100n+BigInt(f.padEnd(2,'0')))*(v.startsWith('-')?-1n:1n);};
+ if(rows.some(r=>!r.source||list(r.issues).some(i=>['UNVERIFIED_SOURCE','MERGED_OR_DUPLICATE_CELL','UNMAPPED_COMPONENT','UNMAPPED_COLUMN'].includes(i))||['DIVERGENT','DIFFERENCE'].includes(r.arithmetic?.state)||!verified(r.fields.description)||!decimal(r.fields.amount?.decimal)||r.role==='CHARGE'&&r.fields.amount.decimal.startsWith('-')||r.role==='CREDIT'&&!r.fields.amount.decimal.startsWith('-')))return denied();
+ const low=rows.filter(r=>!verified(r.fields.amount)),corroboratedCredits:any[]=[],unusedRateReservations:any[]=[];
+ if(low.length){
+  // One already-read credit can be corroborated by independent verified operands
+  // and the exact final total. Never solve for, edit or round an absent amount.
+  if(low.length!==1||low[0].role!=='CREDIT')return denied();
+  const evidence=globalFieldEvidence(raw,low[0].fields.amount);
+  if(!evidence.filled||evidence.confidence===null||evidence.confidence<=0||rows.reduce((n,r)=>n+cents(r.fields.amount.decimal),0n)!==cents(totals[0].fields.amount.decimal))return denied();
+  corroboratedCredits.push({method:'SINGLE_READ_CREDIT_EXACT_RECONCILIATION',fileHash:identity.fileHash,source:low[0].source,amount:low[0].fields.amount.decimal,originalConfidence:evidence.confidence,totalSource:totals[0].source,total:totals[0].fields.amount.decimal,operandSources:rows.filter(r=>r!==low[0]).map(r=>r.source),financialApproval:false});
+ }
+ for(const r of rows)for(const key of ['quantity','unit','aneelRate','grossRate','icmsAmount','pisAmount','cofinsAmount']){
+  const f=r.fields[key];if(!f?.text?.trim()||verified(f))continue;
+  const evidence=globalFieldEvidence(raw,f);
+  // The invoice's gross rate is not used to reprice ACR. A source-bound rate
+  // with exact billed arithmetic may remain a disclosed transcription concern.
+  if(key!=='grossRate'||!evidence.filled||!verified(r.fields.amount)||!verified(r.fields.quantity)||!['MATCH','MATCH_WITHIN_ONE_CENT'].includes(r.arithmetic?.state)||r.arithmetic?.differenceCents!=='0')return denied();
+  unusedRateReservations.push({source:r.source,field:key,originalConfidence:evidence.confidence,method:'PRESERVED_BILLED_AMOUNT_ACR_USES_LIBRARY_RATE',financialApproval:false});
+ }
+ const observations:string[]=[];
+ if(corroboratedCredits.length)observations.push('Crédito lido com confiança OCR abaixo do limiar corroborado pela soma exata das demais rubricas e pelo total verificado da mesma fatura. Valor, transcrição e confiança originais preservados; conferir a ressalva antes de aprovar. Fonte: '+corroboratedCredits[0].source+'.');
+ if(unusedRateReservations.length)observations.push('Tarifa bruta da fatura com ressalva de transcrição preservada. O valor faturado foi conciliado; no comparativo ACR são utilizadas as tarifas da biblioteca vigente. Fonte: '+unusedRateReservations.map(x=>x.source).join('; ')+'.');
+ return {ready:true,corroboratedCredits,unusedRateReservations,observations};
 }
+export function documentedInvoiceProposalReady(raw:any,layout:any,identity:any){return documentedInvoiceProposalEvidence(raw,layout,identity).ready;}
+
