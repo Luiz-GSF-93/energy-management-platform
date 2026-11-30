@@ -1,3 +1,4 @@
+import {startEvaLeaseHeartbeat} from '../../common/workers/eva-lease-heartbeat';
 import {contractClosingDraftEnabled} from '../ocr/contract-closing-draft';
 import {documentedSettlementEnabled} from '../ocr/documented-tariff-period';
 import {EvaPoller} from '../../common/workers/eva-poller';
@@ -50,6 +51,7 @@ export class AutomaticIntakeWorker implements OnModuleInit,OnModuleDestroy{
    const organizations=await intakeWorkerOrganizations(this.db.getClient(),'INTAKE');if(!organizations.length)return;
    const job=await this.rpc('claim_eva_automatic_intake',{p_organizations:organizations});if(!job)return;this.poller.activity();
    const transition=(action:string,body:any={},revision?:number)=>this.rpc(revision===undefined?'transition_eva_automatic_intake':'eva_intake_revision_transition',{p_id:job.id,p_token:job.token,p_action:action,p_body:body,...(revision===undefined?{}:{p_revision:revision})});
+   const stopHeartbeat=startEvaLeaseHeartbeat(async()=>{const request=this.db.getClient().rpc('eva_intake_lease_heartbeat',{p_id:job.id,p_token:job.token});const r=await request.abortSignal(AbortSignal.timeout(5000));if(r.error||r.data?.alive!==true)throw Error('INTAKE_LEASE_UNCONFIRMED');},()=>this.log.warn('EVA_INTAKE_LEASE_RENEWAL_PENDING'));
    let i:any;let preparing=false;let submitting=false;let stage="SOURCE_CHECK";
    try{
     const ctx=job.context??await this.rpc('eva_intake_work_context',{p_id:job.id,p_token:job.token});i=ctx.intake;
@@ -215,7 +217,7 @@ export class AutomaticIntakeWorker implements OnModuleInit,OnModuleDestroy{
     stage=i?.state==='LINKING'?'ARCHIVING':stage;const code=String((e as any)?.code??(e as any)?.getResponse?.()?.code??(/^[A-Z][A-Z0-9_]{2,63}$/.test((e as any)?.message??'')?(e as any).message:typeof(e as any)?.getStatus==='function'?'HTTP_'+(e as any).getStatus():'UNAVAILABLE')).replace(/[^A-Z0-9_]/g,'').slice(0,64);
     this.log.warn('EVA_INTAKE_FAILURE '+stage+' '+code);
     try{await transition(unknown?'unknown':'review',{diagnostic:{stage,cause:code,code:unknown?'UNCONFIRMED_RESULT':duplicate?'EXISTING_DOCUMENT':stage==='ARCHIVING'?'ARCHIVE_FAILED':'SOURCE_REVIEW_REQUIRED'},note:code==='EVA_CLOSING_CAPTURE_LIMIT'?'Leitura concluída. A preparação atingiu o limite de fontes; os arquivos e respostas estão preservados. A plataforma precisa conferir a captura, sem repetir OCR.':unknown?(submitting?'O provedor não confirmou a leitura. O original está preservado. Confira e autorize a retomada desta etapa, sem reenviar o arquivo.':'Resultado não confirmado. Confira o histórico antes de repetir.'):rejected?'O provedor não aceitou a leitura. O original está preservado; confira a disponibilidade do serviço ou o arquivo antes de retomar.':duplicate?'Já existe uma fatura desta unidade e competência. Confira a versão existente, sem iniciar outra leitura.':stage==='ARCHIVING'?'A identificação foi concluída, mas houve falha técnica ao arquivar. O original e suas respostas foram preservados; não reenvie o arquivo.':'A fonte ou autorização precisa de conferência. O arquivo original foi preservado.'});}catch{this.log.warn('EVA_INTAKE_ACK_PENDING');}
-   }
+   }finally{stopHeartbeat();}
   }finally{this.busy=false;}
  }
 }

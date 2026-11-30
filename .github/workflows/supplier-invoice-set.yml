@@ -8,6 +8,7 @@ on:
       - 'backend/src/modules/ocr/calculation-autofill*'
       - 'backend/src/modules/ocr/eva-assisted-closing*'
       - 'backend/src/modules/portal-workspace/automatic-intake*'
+      - 'backend/src/common/workers/eva-lease-heartbeat*'
       - 'frontend/app/backoffice/contracts/SupplierInvoiceSetReview.tsx'
       - 'frontend/app/backoffice/contracts/DocumentedSupplierSettlement.tsx'
       - 'frontend/test/supplier-invoice-set.cjs'
@@ -24,7 +25,7 @@ jobs:
           node-version: 24
       - run: npm ci --ignore-scripts
         working-directory: backend
-      - run: npx jest --runInBand --testPathPattern 'supplier-invoice|supplier-billing-period|invoice-component-tax-v3|eva-assisted-closing.model|ccee-preparation|automatic-intake.worker'
+      - run: npx jest --runInBand --testPathPattern 'eva-lease-heartbeat|supplier-invoice|supplier-billing-period|invoice-component-tax-v3|eva-assisted-closing.model|ccee-preparation|automatic-intake.worker'
         working-directory: backend
       - run: npm ci --ignore-scripts
         working-directory: frontend
