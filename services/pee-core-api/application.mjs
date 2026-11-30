@@ -191,7 +191,7 @@ export function createApplication({store=createStore(),publicOrigin,coreOrigin,w
    if(!sources.length&&!library?.chunks.length)fail('Não há trechos suficientes para responder. Confira as fontes e os arquivos legíveis.',422);const fresh=await authorize(req);if(fresh.grant.role!==c.role)fail('Permissão alterada.',403);
    if(libraryEnabled)await store.security(c,'eva_library_consulted',{field:body.field,document_references:library?.chunks.map(x=>({reference:x.reference,sha256:x.sha256,page:x.page,source_id:x.source_id}))??[],question_sha256:digest(Buffer.from(body.question??'')),actions_executed:false});
    const job=await coreCall('eva_start',{...auth,field:body.field,question:body.question??'',sources,...(libraryEnabled?{library:{tenant_id:c.tenant,chunks:library.chunks}}:{})});
-   send(res,200,{...job,sources:result.sources,label:result.label,...(libraryEnabled?{library:{status:library.status,references:library.chunks}}:{})});return true;
+   send(res,200,{...job,sources:result.sources,label:result.label,steps:result.steps,notice:result.notice,...(libraryEnabled?{library:{status:library.status,references:library.chunks}}:{})});return true;
   }
   if(req.method==='POST'&&path==='/api/app/eva'){
    const key=c.tenant+':'+c.subject,minute=Math.floor(Date.now()/60000);for(const[k,v]of evaLimits)if(v.minute<minute)evaLimits.delete(k);let entry=evaLimits.get(key);if(!entry){entry={minute,count:0};evaLimits.set(key,entry);}if(++entry.count>3)fail('A EVA permite até 3 consultas por minuto. Aguarde para continuar.',429);

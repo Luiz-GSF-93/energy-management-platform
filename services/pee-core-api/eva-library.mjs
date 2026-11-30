@@ -1,4 +1,5 @@
 import{createHash}from'node:crypto';
+import{createEvaTranscriptCache}from'./eva-transcript-cache.mjs';
 import{mkdtemp,writeFile,rm}from'node:fs/promises';
 import{tmpdir}from'node:os';import{join}from'node:path';
 import{execFile}from'node:child_process';import{promisify}from'node:util';
@@ -48,40 +49,47 @@ export function rankLibrary(chunks,question,field,projectId){
  const scored=chunks.map((c,i)=>{const body=fold(c.excerpt),title=fold(c.title),score=words.reduce((s,t)=>s+(title.includes(t)?4:0)+(body.includes(t)?1:0),0);return{c,i,score:score+(score&&projectId&&c.project_id===projectId?3:0)};}).filter(x=>x.score>0).sort((a,b)=>b.score-a.score||a.i-b.i);
  const chosen=[],counts=new Map();for(const x of scored){const n=counts.get(x.c.reference)??0;if(n>=2)continue;chosen.push(x.c);counts.set(x.c.reference,n+1);if(chosen.length===6)break;}return chosen;
 }
-// Private excerpts are cached only in this process, partitioned by tenant and
+// Search indexes and per-document transcripts are partitioned by tenant and
 // checked against a fresh authorized manifest before every retrieval. No public
 // storage links, credentials or inter-workspace search enter the model context.
-export function createEvaLibrary({store,list,snapshot,extract=extractLibraryFile,maxChars=8000000,maxTenants=8}={}){
- const indexes=new Map();let building=false;
+export function createEvaLibrary({store,list,snapshot,extract=extractLibraryFile,maxChars=8000000,maxTenants=8,transcripts=createEvaTranscriptCache({store}),now=Date.now}={}){
+ const indexes=new Map(),files=new Map();let building=false,cachedChars=0;
+ const fileKey=(c,d)=>hash(JSON.stringify([c.tenant,d.id,d.sha256,d.mime,d.size]));
+ function remember(key,pages){const chars=pages.reduce((n,p)=>n+p.text.length,0);if(chars>maxChars)return;const old=files.get(key);if(old){cachedChars-=old.chars;files.delete(key);}while(cachedChars+chars>maxChars*2&&files.size){const oldest=files.keys().next().value;cachedChars-=files.get(oldest).chars;files.delete(oldest);}files.set(key,{pages,chars});cachedChars+=chars;}
  async function manifest(c){if(!uuid(c.tenant)||!uuid(c.subject)||c.role==='finance')throw Error('library_scope');const kinds=['document','project','company','unit','rule','simulation','workflow'],rows=await Promise.all(kinds.map(k=>list(c,k))),[documents,projects,companies]=rows;const signature=hash(JSON.stringify([c.tenant,...rows.map(items=>items.map(d=>[d.id,d.version,d.sha256,d.storage_key]).sort())]));return{documents,projects,companies,signature};}
- function summary(i){return{state:i.state,total:i.total,processed:i.processed,indexed:i.indexed,unreadable:i.issues.length,issues:i.issues.slice(0,100),complete:i.state==='ready'&&i.issues.length===0,updated_at:i.updated_at,notice:'A busca considera os documentos deste workspace. Arquivos ilegíveis e limites são informados; modelos e exemplos não comprovam cumprimento regulatório.'};}
+ function summary(i){return{state:i.state,total:i.total,processed:i.processed,indexed:i.indexed,reused:i.reused??0,transcribed:i.transcribed??0,persisted:i.persisted??0,unreadable:i.issues.length,issues:i.issues.slice(0,100),complete:i.state==='ready'&&i.issues.length===0,updated_at:i.updated_at,notice:'A busca considera os documentos deste workspace. Arquivos ilegíveis e limites são informados; modelos e exemplos não comprovam cumprimento regulatório.'};}
  async function build(c,m,i,verify){building=true;let size=0;
   const append=(item,pages)=>{const chunks=libraryChunks(item,pages);const chars=chunks.reduce((s,c)=>s+c.excerpt.length,0);if(size+chars>maxChars)throw Error('index_capacity');size+=chars;i.chunks.push(...chunks);i.indexed++;};
   try{
-   for(const d of m.documents){await verify();try{
+   await verify();const restored=new Map();if(transcripts){for(let at=0;at<m.documents.length;at+=4){await Promise.all(m.documents.slice(at,at+4).map(async d=>{const key=fileKey(c,d);if(files.has(key))return;try{restored.set(key,await transcripts.get(c,d));}catch{restored.set(key,null);}}));}}
+   for(const d of m.documents){try{
     if(d.storage_key!==c.tenant+'/'+d.id+'/'+d.sha256||!Number.isInteger(d.size)||d.size>20971520)throw Error('integrity');
-    const response=await store.download(d.storage_key);if(response.headers?.get('content-length')&&Number(response.headers.get('content-length'))>20971520)throw Error('size_limit');
-    const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length!==d.size||hash(bytes)!==d.sha256)throw Error('integrity');
-    const pages=await extract(bytes,d.mime);if(!pages.some(p=>p.text?.trim().length>15))throw Error('needs_text_or_ocr');
+    const key=fileKey(c,d);let pages=files.get(key)?.pages??restored.get(key);
+    if(pages){i.reused++;remember(key,pages);}else{
+     await verify();const response=await store.download(d.storage_key);if(response.headers?.get('content-length')&&Number(response.headers.get('content-length'))>20971520)throw Error('size_limit');
+     const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length!==d.size||hash(bytes)!==d.sha256)throw Error('integrity');
+     pages=await extract(bytes,d.mime);if(!pages.some(p=>p.text?.trim().length>15))throw Error('needs_text_or_ocr');
+     i.transcribed++;remember(key,pages);if(await transcripts?.put(c,d,pages))i.persisted++;
+    }
     append({kind:'document',document_id:d.id,project_id:d.project_id,title:d.name.slice(0,200),reference:'DOC-'+d.id,version:d.version,sha256:d.sha256,demonstration:!!(d.demonstration||d.model_document),signature_review:d.signature_review??'pending'},pages);
    }catch(e){i.issues.push({document_id:d.id,title:d.name,reason:['integrity','size_limit','index_capacity','page_limit'].includes(e.message)?e.message:'needs_text_or_ocr'});}finally{i.processed++;}}
    for(const t of templateCatalog){const text=t.title+' — modelo da biblioteca EnergyOS PEE. Categoria: '+t.category+'. Formatos: '+t.formats.join(', ')+'. Campos a conferir: '+Object.values(requiredSections).join('; ')+(['economics','workbook'].includes(t.id)?'. Fórmulas de referência: '+JSON.stringify(economicFormulae):'')+'. O modelo não substitui formulários oficiais, assinatura ou conferência técnica.';try{append({kind:'template',title:t.title,reference:'CATALOGO-'+t.id,version:t.version,sha256:hash(text),demonstration:true,signature_review:'not_signed'},[{page:1,text}]);}catch{i.issues.push({title:t.title,reason:'index_capacity'});}}
    for(const p of m.projects){await verify();const data=await snapshot(c,p.id);data.organization=m.companies.find(x=>x.platform_organization===true);
     for(const t of templateCatalog){try{const model=renderTemplate(data,t.id);append({kind:'template',project_id:p.id,title:t.title,reference:model.reference,version:t.version,sha256:hash(model.html),demonstration:true,signature_review:'not_signed'},[{page:1,text:plain(model.html)}]);}catch{if(t.id!=='art'||data.project.demonstration)i.issues.push({project_id:p.id,title:t.title,reason:'model_unavailable'});}}
    }
-   await verify();i.state='ready';i.until=Date.now()+600000;i.updated_at=new Date().toISOString();
-  }catch{i.state='failed';i.retry_at=Date.now()+60000;i.chunks=[];i.issues.push({title:'Consulta da biblioteca',reason:'authorization_or_snapshot_changed'});}finally{building=false;}
+   await verify();i.state='ready';i.used_at=now();i.updated_at=new Date(now()).toISOString();
+  }catch{i.state='failed';i.retry_at=now()+60000;i.chunks=[];i.issues.push({title:'Consulta da biblioteca',reason:'authorization_or_snapshot_changed'});}finally{building=false;}
  }
  return{async prepare(c,verify=async()=>{}){
    if(!uuid(c.tenant)||!uuid(c.subject)||c.role==='finance')throw Error('library_scope');const pending=indexes.get(c.tenant);if(pending?.state==='indexing')return summary(pending);
-   const m=await manifest(c),now=Date.now();for(const[k,v]of indexes)if(v.until<now&&v.state!=='indexing')indexes.delete(k);
-   let i=indexes.get(c.tenant);if(i&&i.signature===m.signature&&(i.state!=='failed'||i.retry_at>now)){i.until=now+600000;return summary(i);}
+   const m=await manifest(c),time=now();
+   let i=indexes.get(c.tenant);if(i&&i.signature===m.signature&&(i.state!=='failed'||i.retry_at>time)){i.used_at=time;return summary(i);}
    if(building)return{state:'waiting',total:m.documents.length,processed:0,indexed:0,unreadable:0,issues:[],complete:false};
-   if(indexes.size>=maxTenants&&!indexes.has(c.tenant)){const oldest=[...indexes].filter(([,v])=>v.state!=='indexing').sort((a,b)=>a[1].until-b[1].until)[0];if(oldest)indexes.delete(oldest[0]);else throw Error('library_busy');}
-   i={signature:m.signature,state:'indexing',total:m.documents.length,processed:0,indexed:0,chunks:[],issues:[],until:now+600000,updated_at:null};indexes.set(c.tenant,i);void build({...c},m,i,verify);return summary(i);
+   if(indexes.size>=maxTenants&&!indexes.has(c.tenant)){const oldest=[...indexes].filter(([,v])=>v.state!=='indexing').sort((a,b)=>a[1].used_at-b[1].used_at)[0];if(oldest)indexes.delete(oldest[0]);else throw Error('library_busy');}
+   i={signature:m.signature,state:'indexing',total:m.documents.length,processed:0,indexed:0,chunks:[],issues:[],reused:0,transcribed:0,persisted:0,used_at:time,updated_at:null};indexes.set(c.tenant,i);void build({...c},m,i,verify);return summary(i);
   },async retrieve(c,{question,field,project_id}){
-   const m=await manifest(c),i=indexes.get(c.tenant);if(!i||i.signature!==m.signature||i.state!=='ready'||i.until<Date.now())return{ready:false,status:i?summary(i):{state:'not_indexed'}};
+   const m=await manifest(c),i=indexes.get(c.tenant);if(!i||i.signature!==m.signature||i.state!=='ready')return{ready:false,status:i?summary(i):{state:'not_indexed'}};
    if(project_id&&!m.projects.some(p=>p.id===project_id))throw Error('library_scope');
-   const chunks=rankLibrary(i.chunks,question,field,project_id);return{ready:true,status:summary(i),chunks};
+   i.used_at=now();const chunks=rankLibrary(i.chunks,question,field,project_id);return{ready:true,status:summary(i),chunks};
   }};
 }
