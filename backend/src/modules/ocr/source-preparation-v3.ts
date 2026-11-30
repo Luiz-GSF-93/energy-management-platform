@@ -1,3 +1,4 @@
+import {cpflTaxRepeatSignature} from './cpfl-tax-repeat';
 import {createHash} from 'node:crypto';
 import type {Block} from './cpfl-paulista-layout';
 
@@ -22,8 +23,11 @@ export function normalizedTaxBlocks(blocks:Block[]):Block[]{
  });
  // Collapse only complete, byte-equivalent tax tables after whitespace normalization.
  // Conflicting values, merged cells and unverified text remain separate and fail closed.
+ const anchors=new Set(normalized.map(b=>cpflTaxRepeatSignature(b,true)).filter((x):x is string=>x!==null));
+ const repeated=new Set<string>();
  const seen=new Set<string>();
  return normalized.filter(block=>{
+  const projected=cpflTaxRepeatSignature(block);if(projected&&anchors.has(projected)){if(!cpflTaxRepeatSignature(block,true)||repeated.has(projected))return false;repeated.add(projected);return true;}
   if(block.kind!=='TAX_SUMMARY'||!block.rows.length||block.rows.some(row=>!row.cells.length||row.cells.some(c=>c.rowSpan!==1||c.columnSpan!==1||!c.value.text.trim()||c.value.issues.some(i=>i!=='MISSING_CONFIDENCE'))))return true;
   const signature=JSON.stringify(block.rows.map(row=>row.cells.map(c=>[c.column,c.value.text.replace(/\s+/g,' ').trim()])));
   if(seen.has(signature))return false;seen.add(signature);return true;
@@ -92,3 +96,4 @@ export function contractPartyMatches(sections:ContractTextSection[],taxId:unknow
  if(!/^[A-Z0-9]{12}[0-9]{2}$/.test(expected)||sections.length>2000)return false;
  return sections.some(s=>[...s.text.toUpperCase().matchAll(/\b[A-Z0-9]{2}\.?[A-Z0-9]{3}\.?[A-Z0-9]{3}\s*\/?\s*[A-Z0-9]{4}-?[0-9]{2}\b/g)].some(m=>compact(m[0])===expected));
 }
+

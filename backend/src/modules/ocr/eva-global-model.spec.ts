@@ -113,3 +113,13 @@ it('limits documented amount-only billing to the verified current CPFL Green pro
  process.env.EVA_SOURCE_PREPARATION_V3_ENABLED='false';expect(globalModelLayout(x.raw).operations.at(-1)?.role).toBe('UNKNOWN');
  }finally{if(prior===undefined)delete process.env.EVA_SOURCE_PREPARATION_V3_ENABLED;else process.env.EVA_SOURCE_PREPARATION_V3_ENABLED=prior;}
 });
+
+it('refreshes a stale subtotal check after exact source-backed monetary classification',()=>{
+ const prior=process.env.EVA_SOURCE_PREPARATION_V3_ENABLED;try{process.env.EVA_SOURCE_PREPARATION_V3_ENABLED='true';const x=fixture();x.layout.layoutId='cpfl-paulista-a';x.layout.fields.find((f:any)=>f.name==='reference').value=x.field('ABR/2026');
+ const row=(component:string,amount:string,role:string,label=component)=>({source:'',component,role,issues:[],fields:{description:x.field(label),amount:x.field(amount)}});
+ x.layout.operations=[row('TUSD_ENERGY','100.00','CHARGE'),row('SUBTOTAL','100.00','TOTAL'),row('TOTAL_DISTRIBUIDORA','100.00','TOTAL'),row('ACL_ENERGY_DISCOUNT','-30.00','CREDIT'),row('OTHER','5.00','UNKNOWN','Atualização Monetária MAR/26'),row('ADJUSTMENTS_SUBTOTAL','25.00','TOTAL','Devolução'),row('SUBSIDY_CREDIT','-5.00','CREDIT'),row('TOTAL_A_PAGAR','70.00','TOTAL')].map((r,i)=>({...r,source:'tables[3].row['+i+']'}));x.layout.reconciliation={state:'DIVERGENT'};
+ const before=JSON.stringify(x),result=globalModelLayout(x.raw);expect(result.reconciliation.state).toBe('MATCH');expect(result.operations[4].component).toBe('MONETARY_CORRECTION');expect(JSON.stringify(x)).toBe(before);
+ x.layout.operations[7].fields.amount=x.field('70.01');expect(globalModelLayout(x.raw).reconciliation.state).toBe('DIVERGENT');
+ }finally{if(prior===undefined)delete process.env.EVA_SOURCE_PREPARATION_V3_ENABLED;else process.env.EVA_SOURCE_PREPARATION_V3_ENABLED=prior;}
+});
+
