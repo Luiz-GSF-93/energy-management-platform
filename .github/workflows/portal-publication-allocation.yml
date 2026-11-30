@@ -8,6 +8,7 @@ on:
       - 'backend/src/database/migrations/20261369*'
       - 'backend/src/database/migrations/20261370*'
       - 'backend/src/database/migrations/20261371*'
+      - 'backend/src/database/migrations/20261378*'
       - 'backend/src/database/migrations/20261372*'
       - 'backend/src/database/migrations/20261373*'
       - 'backend/src/database/migrations/20261374*'
@@ -46,4 +47,3 @@ jobs:
       - run: node test/database/verify-planning-measurement-gate.mjs
       - run: npm test -- --runInBand --runTestsByPath src/modules/portal-workspace/automatic-intake-context.spec.ts src/modules/portal-workspace/automatic-intake.worker.spec.ts src/modules/portal-workspace/identity-continuation.spec.ts src/modules/ocr/supplier-invoice-proposal.spec.ts src/modules/ocr/source-preparation.service.spec.ts src/modules/portal-workspace/portal-presentation.spec.ts src/modules/energy-prices/energy-price-dashboard.spec.ts
       - run: npm run build
-

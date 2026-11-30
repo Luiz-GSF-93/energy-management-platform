@@ -35,6 +35,23 @@ await db.exec("INSERT INTO consumer_units VALUES('unit','org','customer','900000
 const lineage=async()=>(await db.query("SELECT eva_supplier_identity_lineage('org','customer','unit','doc',$1) AS v",[hash])).rows[0].v;
 ok((await lineage())?.periodAttestation?.reviewId===event,'archived source retains exact review');
 ok((await lineage())?.auditedAddresses?.[0]==='Avenida Matriz 900','fiscal address remains source-bound');
+await db.exec(`CREATE TABLE reviewer_membership(active boolean);INSERT INTO reviewer_membership VALUES(true);
+CREATE OR REPLACE FUNCTION eva_intake_identity_action(text,text,text,boolean,text,uuid,jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN IF NOT EXISTS(SELECT 1 FROM public.reviewer_membership WHERE active FOR SHARE) THEN RAISE insufficient_privilege;END IF;RETURN '{}'::jsonb;END$$;
+REVOKE ALL ON FUNCTION eva_supplier_identity_lineage(text,text,text,text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION eva_supplier_identity_lineage(text,text,text,text,text) TO service_role;`);
+// Mirror PostgREST's read-only transaction selection for the old STABLE RPC.
+await db.exec('BEGIN READ ONLY;SET LOCAL ROLE service_role');
+try{await lineage();assert.fail('old read-only RPC must reproduce the authorization-lock failure');}catch(e){ok(e.code==='25006','old stable RPC fails on SELECT FOR SHARE in read-only transaction');}finally{await db.exec('ROLLBACK');}
+const definitionBefore=(await db.query("SELECT prosrc,proacl,prosecdef,proconfig FROM pg_proc WHERE oid='eva_supplier_identity_lineage(text,text,text,text,text)'::regprocedure")).rows[0];
+await db.exec(readFileSync(new URL('../../src/database/migrations/20261378_supplier_lineage_authorization_transaction.sql',import.meta.url),'utf8'));
+const definitionAfter=(await db.query("SELECT prosrc,proacl,prosecdef,proconfig,provolatile FROM pg_proc WHERE oid='eva_supplier_identity_lineage(text,text,text,text,text)'::regprocedure")).rows[0];
+ok(definitionAfter.provolatile==='v','PostgREST selects read-write transaction for the authorization lock');
+const {provolatile,...unchanged}=definitionAfter;ok(JSON.stringify(unchanged)===JSON.stringify(definitionBefore),'body, grants, security definer and search path unchanged');
+await db.exec('BEGIN;SET LOCAL ROLE service_role');ok((await lineage())?.periodAttestation?.reviewId===event,'service role reads saved confirmation with current authorization');await db.exec('ROLLBACK');
+await db.exec('UPDATE reviewer_membership SET active=false');ok(!(await lineage())?.periodAttestation,'revoked membership still invalidates saved review');
+await db.exec('UPDATE reviewer_membership SET active=true');
+for(const role of ['anon','authenticated'])ok(!(await db.query("SELECT has_function_privilege($1,'eva_supplier_identity_lineage(text,text,text,text,text)','EXECUTE') AS v",[role])).rows[0].v,'public client cannot invoke lineage');
 await db.exec("SET test.current='false'");ok(!(await lineage())?.periodAttestation,'changed registration invalidates archived attestation');
 console.log(JSON.stringify({checks,passed:true}));
 }finally{await db.close();}
