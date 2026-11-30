@@ -156,3 +156,50 @@ describe('wrapped official DANFE product headings',()=>{
  it.each(['DADOS DOS PRODUTOS/SERVIÇOS','DADOS  DOS  PRODUTOS / SERVIÇOS','DADOS\nDOS PRODUTOS /\nSERVIÇOS','DADOS DO\nPRODUTO/SERVIÇO'])('reads an NF with header %s without treating it as a distributor bill',header=>{const bill=text.replace('DANFE','DANFE CNPJ').replace('DADOS DO PRODUTO / SERVIÇO',header);expect(supplierDocumentKind(bill)).toBe('INVOICE');expect(run(bill)).toMatchObject({month:'2026-05',amount:'300.00'});});
  it('does not classify an incidental product heading without DANFE as an NF',()=>expect(supplierDocumentKind(text.replace('DANFE','ANEXO'))).toBe('UNKNOWN'));
 });
+
+
+describe('Native fiscal DANFE with audited supply allocation',()=>{
+ const prefix='3526051122233300018155001000000001112345678';
+ let sum=0,w=2;for(let i=42;i>=0;i--){sum+=Number(prefix[i])*w;w=w===9?2:w+1;}const v=11-sum%11,key=prefix+(v>=10?0:v);
+ const proof={month:'2026-04',fileHash:source.fileHash,reviewId:'11111111-1111-4111-8111-111111111111'};
+ const unit={unitNumber:'9000001',address:'RUA SINTETICA 42',periodAttestation:proof};
+ const native=`DANFE CNPJ
+Chave de acesso
+${key}
+Destinatário/Remetente
+Empresa sintética CNPJ 11222333000181
+Endereço
+RUA SINTETICA 42
+Data de emissão 12.05.2026
+Fatura
+Cálculo do Imposto
+Base de cálculo do ICMS
+300,00
+Valor fiscal ICMS
+54,00
+Valor total bruto dos produtos
+300,00
+Frete
+0,00
+Valor do seguro
+0,00
+Redução
+0,00
+Outros custos adicionais
+0,00
+Valor fiscal IPI
+0,00
+Valor total inclusive impostos
+300,00
+Dados produto/serviço
+NCM/SH CST CFOP UN Quantidade Valor da unidade Valor total
+CONS LIVRE INDUSTRIAL DENTRO
+ESTADO 2716.00.00 000 5123 MWH 1,500 200,000000 300,00 300,00 54,00 0,00 18,00 0,00`;
+ const parse=(t=native,u:any=unit)=>supplierInvoiceProposal(t,'2026-04','11222333000181',source,u);
+ it('recognizes the native fiscal heading independently from financial parsing',()=>expect(supplierDocumentKind(native)).toBe('INVOICE'));
+ it('uses all three reconciled monetary totals and the audited period, never issue date',()=>expect(parse()).toMatchObject({month:'2026-04',quantityMwh:'1.500',pricePerMwh:'200.000000',amount:'300.00',taxTreatment:'INCLUDED',taxEvidence:{icmsAmount:'54.00'},financialApproval:false}));
+ it.each(['period','hash','address','recipient','key','total','product','freight','price','quantity','canceled'])('retains review for %s',kind=>{let t=native,u:any=unit;if(kind==='period')u={...unit,periodAttestation:undefined};if(kind==='hash')u={...unit,periodAttestation:{...proof,fileHash:'b'.repeat(64)}};if(kind==='address')u={...unit,address:'RUA OUTRA 99'};if(kind==='recipient')t=t.replace('11222333000181','22333444000182');if(kind==='key')t=t.replace(key,key.slice(0,43)+(key[43]==='0'?'1':'0'));if(kind==='total')t=t.replace('inclusive impostos\n300,00','inclusive impostos\n301,00');if(kind==='product')t=t.replace('bruto dos produtos\n300,00','bruto dos produtos\n301,00');if(kind==='freight')t=t.replace('Frete\n0,00','Frete\n1,00');if(kind==='price')t=t.replace('200,000000','201,000000');if(kind==='quantity')t=t.replace('1,500','2,500');if(kind==='canceled')t+='\nNF-e CANCELADA';expect(parse(t,u)).toBeNull();});
+ it('preserves a small positive-ICMS printed-rate discrepancy as explicit evidence',()=>{const t=native.split('300,00').join('299,90').replace('1,500 200,000000','100,000 3,000000');expect(parse(t)).toMatchObject({amount:'299.90',pricePerMwh:'3.000000',printedRateReservation:{differenceCents:10,kind:'PRINTED_RATE_ROUNDING_REVIEW'},financialApproval:false});});
+ it('does not convert a zero ICMS field to exemption',()=>{const t=native.split('54,00').join('0,00').replace('cálculo do ICMS\n300,00','cálculo do ICMS\n0,00');expect(parse(t)).toMatchObject({taxTreatment:'UNCONFIRMED'});});
+ it('reads the explicit destination ICMS clause with zero origin tax',()=>{const t=native.split('54,00').join('0,00').replace('cálculo do ICMS\n300,00','cálculo do ICMS\n0,00')+'\nICMS a ser lançado e pago pelo Destinatário, nos termos do Art. 425 e\n426 do RICMS SP - Decreto 66.373, de 22-12-2021 e Portaria SRE 14/2022.';expect(parse(t)).toMatchObject({taxTreatment:'NET_DESTINATION_ICMS',taxEvidence:{kind:'DESTINATION_ICMS'}});});
+});
