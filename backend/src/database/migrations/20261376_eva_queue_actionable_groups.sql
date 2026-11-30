@@ -14,16 +14,18 @@ $$;
 REVOKE ALL ON FUNCTION public.eva_document_review_display_rows(text) FROM PUBLIC,anon,authenticated,service_role;
 DO $patch$DECLARE d text;old text;BEGIN
  d:=pg_get_functiondef('public.eva_document_review_queue(text,text,text,text,jsonb)'::regprocedure);
- old:='WITH rows AS MATERIALIZED(SELECT x FROM public.eva_document_review_rows(p_org)x)';
- IF position(old IN d)=0 THEN RAISE EXCEPTION 'Review queue source changed';END IF;
- d:=replace(d,old,'WITH rows AS MATERIALIZED(SELECT x FROM public.eva_document_review_display_rows(p_org)x)');
- d:=replace(d,'FROM(SELECT x FROM public.eva_document_review_rows(p_org)x','FROM(SELECT x FROM public.eva_document_review_display_rows(p_org)x');
+ old:=$pattern$SELECT x[[:space:]]+FROM public[.]eva_document_review_rows[(]p_org[)]x$pattern$;
+ IF (SELECT count(*) FROM regexp_matches(d,old,'g'))<>2 THEN RAISE EXCEPTION 'Review queue source changed';END IF;
+ d:=regexp_replace(d,old,'SELECT x FROM public.eva_document_review_display_rows(p_org)x','g');
  old:=$old$'PUBLICATION','REVISION')$old$;
  IF position(old IN d)=0 THEN RAISE EXCEPTION 'Review queue stages changed';END IF;
  d:=replace(d,old,$new$'PUBLICATION','REVISION','DRAFT')$new$);
- d:=replace(d,$old$'input',(SELECT count(*) FROM rows WHERE x->>'stage'='INPUT')$old$,$new$'input',(SELECT count(*) FROM rows WHERE x->>'stage'='INPUT'),'draft',(SELECT count(*) FROM rows WHERE x->>'stage'='DRAFT')$new$);
+ old:=$old$'input',($old$;
+ IF position(old IN d)=0 THEN RAISE EXCEPTION 'Review queue summary changed';END IF;
+ d:=replace(d,old,$new$'draft',(SELECT count(*) FROM rows WHERE x->>'stage'='DRAFT'),'input',($new$);
+
  -- Status/submit/return still consult the original authorized handoff stage.
- IF position('SELECT x INTO r FROM public.eva_document_review_rows(p_org)x' IN d)=0 OR position('''draft''' IN d)=0 THEN RAISE EXCEPTION 'Review queue handoff/status anchors';END IF;
+ IF d !~ 'SELECT x INTO r[[:space:]]+FROM public[.]eva_document_review_rows[(]p_org[)]x' OR position('''draft''' IN d)=0 THEN RAISE EXCEPTION 'Review queue handoff/status anchors';END IF;
  EXECUTE d;
 END $patch$;
 NOTIFY pgrst,'reload schema';
