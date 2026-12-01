@@ -36,6 +36,11 @@ export function globalModelLayout(raw:any){
  const operations=layout.operations.map(row=>{
   const label=String(row.fields.description?.text??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
   const amount=row.fields.amount?.decimal;
+  // CPFL also prints these charge labels without the historical USD prefix.
+  // Classify only a verified, positive charge for this exact competence.
+  const labelCharge=/^(?:ADICIONAL BAND(?:EIRA)? (AMARELA|VERMELHA(?: [12])?)|CONSUMO REATIVO EXC) (PONTA|FPONTA) ((?:JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)\/\d{2}(?:\d{2})?)$/.exec(label);
+  const chargeMonth=labelCharge?cpflReference(labelCharge[3].replace(/\/(\d{2})$/,(_,year)=>'/'+String(references[0]).slice(0,2)+year)):null;
+  if(sourceEnabled&&layout.layoutId==='cpfl-paulista-a'&&references.length===1&&labelCharge&&row.role==='UNKNOWN'&&row.component==='OTHER'&&typeof amount==='string'&&/^\d+(?:\.\d{1,2})?$/.test(amount)&&[row.fields.description,row.fields.amount].every(f=>globalFieldEvidence(raw,f).filled)&&chargeMonth===references[0])return {...row,component:labelCharge[1]?'TARIFF_FLAG':'REACTIVE_ENERGY',period:labelCharge[2]==='FPONTA'?'OFF_PEAK':'PEAK',role:'CHARGE' as const,issues:row.issues.filter(i=>i!=='UNMAPPED_COMPONENT')};
   // "Uso Sist Distr Ultr" is the separately billed demand-excess charge,
   // not a second used/unused demand share. Preserve its original amount and
   // transcription confidence; only the derived financial classification changes.
