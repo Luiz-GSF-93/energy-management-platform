@@ -147,6 +147,7 @@ export class EvaAssistedClosingService{
    if(u.status!=='ACTIVE'){entries.push({unitId:u.id,name:u.name??u.id,unavailable:'Unidade inativa exige conferência da cobertura do cliente.'});continue;}
    const c=(!preparedDrafts&&snapshots.get(u.id))||await readDeadline('closing:snapshot',()=>this.autofill.closingSnapshot({consumerUnitId:u.id,month:q.month},t),60000);
    const comparisonContext=c.available?closingDemandContext(c.c,{...sources.financial.tables,documents:sources.demandDocuments??sources.financial.tables.documents??[]},q.month):null;
+   if(c.available&&comparisonContext!==c.c)c.plan=calculationAutofillPlan(comparisonContext,sources.libraries??[]);
    const uncertain=(sources.commercial??[]).some((r:any)=>r.consumer_unit_id===u.id&&['RUNNING','UNKNOWN'].includes(r.state));
    entries.push(c.available?{unitId:u.id,name:u.name??u.id,plan:c.plan,context:comparisonContext,...(this.config.get('EVA_INVOICE_COMPARISON_ENABLED')==='true'?{comparative:(this.config.get('EVA_COMPONENT_TAX_CLOSING_ENABLED')==='true'?invoiceComponentTaxV3:invoiceComparisonV2)(comparisonContext,c.plan,sources.libraries??[])}:{}),...(uncertain?{unavailable:'Há uma reserva de preparação comercial ainda não confirmada. Confira o histórico da origem antes de decidir.'}:{})}:{unitId:u.id,name:u.name??u.id,plan:registeredClosingSources(u,q.month,sources),unavailable:c.observation});
   }
