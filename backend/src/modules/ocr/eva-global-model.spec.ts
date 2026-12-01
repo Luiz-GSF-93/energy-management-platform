@@ -13,6 +13,21 @@ function fixture(){
  return {raw,layout,field,op};
 }
 describe('Global model quality V2',()=>{
+ it.each([
+  ['Adicional Band Amarela Ponta AGO/26','TARIFF_FLAG','PEAK'],
+  ['Adicional Band Amarela FPonta AGO/26','TARIFF_FLAG','OFF_PEAK'],
+  ['Consumo Reativo Exc Ponta AGO/26','REACTIVE_ENERGY','PEAK'],
+  ['Consumo Reativo Exc FPonta AGO/26','REACTIVE_ENERGY','OFF_PEAK'],
+ ])('recognizes the verified CPFL charge %s without changing its original evidence', (label,component,period)=>{
+  const prior=process.env.EVA_SOURCE_PREPARATION_V3_ENABLED;
+  try{process.env.EVA_SOURCE_PREPARATION_V3_ENABLED='true';const x=fixture();x.layout.layoutId='cpfl-paulista-a';x.layout.fields.find((f:any)=>f.name==='reference').value=x.field('AGO/2026');
+   const row:any={source:'label-charge',component:'OTHER',role:'UNKNOWN',issues:['UNMAPPED_COMPONENT'],fields:{description:x.field(label),amount:x.field('10.00')}};x.layout.operations.push(row);const before=JSON.stringify({raw:x.raw,row});
+   expect(globalModelLayout(x.raw).operations.at(-1)).toMatchObject({component,period,role:'CHARGE',fields:{amount:{decimal:'10.00'}}});expect(JSON.stringify({raw:x.raw,row})).toBe(before);
+   row.fields.description=x.field(label.replace('AGO/26','SET/26'));expect(globalModelLayout(x.raw).operations.at(-1)?.component).toBe('OTHER');
+   row.fields.description=x.field(label);row.fields.amount=x.field('-10.00');expect(globalModelLayout(x.raw).operations.at(-1)?.component).toBe('OTHER');
+   row.fields.amount=x.field('10.00');row.fields.description.issues=['UNVERIFIED_SOURCE'];expect(globalModelLayout(x.raw).operations.at(-1)?.component).toBe('OTHER');
+  }finally{if(prior===undefined)delete process.env.EVA_SOURCE_PREPARATION_V3_ENABLED;else process.env.EVA_SOURCE_PREPARATION_V3_ENABLED=prior;}
+ });
  it.each(['Uso Sist Distr Ultr [kW] JAN/26','Uso Sist. Distr. Ultr [kW] JAN/26'])('separates the documented excess charge %s without changing OCR evidence',label=>{
   const prior=process.env.EVA_SOURCE_PREPARATION_V3_ENABLED;
   try{process.env.EVA_SOURCE_PREPARATION_V3_ENABLED='true';const x=fixture();x.layout.layoutId='cpfl-paulista-a';x.layout.fields.find((f:any)=>f.name==='reference').value=x.field('JAN/2026');
