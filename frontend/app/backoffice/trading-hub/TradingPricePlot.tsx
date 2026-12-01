@@ -1,29 +1,27 @@
 'use client';
 import {useId,useState} from 'react';
-import {referencePeriods} from '@/app/components/TradingCommercialTerms';
-import {monthIndex,monthValue,type Observation} from './trading-analysis';
-const colors=['#38c4f4','#ff7cbd','#52d68a','#f6bb58','#b8a0ff','#8edee0','#fa9175','#bddb73'];
+import {monthValue,type Observation} from './trading-analysis';
+const referencePrice=(r:Observation)=>{const v=r.opportunity.data.annualReferencePrices?.find((p:any)=>p.year===Math.floor(r.start/12))?.priceBrlMwh;return typeof v==='number'&&Number.isFinite(v)&&v>0?v:null;};
 const money=(n:number)=>n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:4});
-const month=(n:number)=>{const value=monthValue(n);return value.slice(5)+'/'+value.slice(0,4);};
+/** Separate supplier panels share the same vertical scale; each bar preserves one unit/period price. */
 export default function TradingPricePlot({rows,axis}:{rows:Observation[];axis:'received'|'supply'}){
- const tooltipId=useId(),[hover,setHover]=useState<{x:number;text:string}|null>(null);const shown=rows.slice(-250),points=shown.map(row=>({row,x:axis==='supply'?row.start:monthIndex(row.proposal.created_at.slice(0,7))!}));
- if(!points.length)return <p>Nenhum preço elegível neste recorte.</p>;
- const references=axis==='supply'?Array.from(new Map(shown.map(row=>[row.opportunity.id,row.opportunity])).values()).flatMap(o=>referencePeriods(o.data.startMonth,o.data.months).flatMap(p=>{const price=o.data.annualReferencePrices?.find((r:any)=>r.year===p.year)?.priceBrlMwh;return typeof price==='number'&&Number.isFinite(price)&&price>0?[{id:o.id+':'+p.year,title:o.data.title,start:monthIndex(p.start)!,end:monthIndex(p.end)!,price}]:[];})).slice(0,250):[];
- const low=Math.min(...points.map(p=>p.x),...references.map(p=>p.start)),high=Math.max(...points.map(p=>p.x),...references.map(p=>p.end)),peak=Math.max(...shown.map(r=>r.price),...references.map(r=>r.price))*1.12;
- const x=(n:number)=>high===low?440:85+(n-low)*690/(high-low),y=(n:number)=>235-180*n/peak,suppliers=Array.from(new Set(shown.map(r=>r.supplier.id)));
- const months=Array.from(new Set([...points.map(p=>p.x),...references.flatMap(p=>[p.start,p.end])])).sort((a,b)=>a-b),step=Math.max(1,Math.ceil(months.length/8));
- const priceLabel=(n:number)=>n.toLocaleString('pt-BR',{maximumFractionDigits:2});
- return <section aria-label="Gráfico de preços do Trading Hub"><div style={{position:'relative',paddingTop:64}}>
-  {hover?<div id={tooltipId} role="tooltip" style={{position:'absolute',left:`${Math.max(0,Math.min(62,hover.x/880*100))}%`,top:0,maxWidth:300,pointerEvents:'none',background:'transparent',color:'var(--text,#fff)',textShadow:'0 1px 3px #061a2d,0 0 3px #061a2d',fontWeight:600,overflowWrap:'anywhere'}}>{hover.text}</div>:null}
-  <svg viewBox="0 0 880 305" role="img" aria-label={`Preço em reais por MWh no eixo vertical e ${axis==='supply'?'fornecimento':'recebimento'} em mês e ano no eixo horizontal`} style={{width:'100%',minWidth:320,display:'block'}}>
-   {Array.from({length:5},(_,i)=>peak*i/4).map(value=><g key={value}><line x1="85" y1={y(value)} x2="790" y2={y(value)} stroke="#31516c" strokeDasharray="3 4"/><text x="77" y={y(value)+4} fill="currentColor" textAnchor="end" fontSize="12">{priceLabel(value)}</text></g>)}
-   <line x1="85" y1="55" x2="85" y2="235" stroke="currentColor"/><line x1="85" y1="235" x2="790" y2="235" stroke="currentColor"/>
-   <text transform="translate(18 147) rotate(-90)" textAnchor="middle" fill="currentColor" fontSize="13">Preço · R$/MWh</text>
-   {months.filter((_,i)=>i%step===0||i===months.length-1).map(t=><text key={t} x={x(t)} y="260" textAnchor="middle" fontSize="12" fill="currentColor">{month(t)}</text>)}
-   <text x="440" y="292" textAnchor="middle" fill="currentColor" fontSize="13">Período · mês/ano ({axis==='supply'?'fornecimento':'recebimento'})</text>
-   {references.map(r=>{const text=`Referência desejada · ${r.title} · ${month(r.start)} a ${month(r.end)} · R$ ${money(r.price)}/MWh`;return <line key={r.id} x1={x(r.start)-3} x2={x(r.end)+3} y1={y(r.price)} y2={y(r.price)} stroke="#f6d052" strokeWidth="3" strokeDasharray="7 4" tabIndex={0} aria-label={text} aria-describedby={hover?tooltipId:undefined} onMouseEnter={()=>setHover({x:x(r.start),text})} onMouseLeave={()=>setHover(null)} onFocus={()=>setHover({x:x(r.start),text})} onBlur={()=>setHover(null)}/>;})}
-   {points.map(p=>{const text=`${p.row.supplier.data.tradeName} · ${month(p.x)} · R$ ${money(p.row.price)}/MWh · ${p.row.opportunity.data.title}`;return <circle key={p.row.proposal.id} cx={x(p.x)} cy={y(p.row.price)} r="6" fill={colors[suppliers.indexOf(p.row.supplier.id)%colors.length]} tabIndex={0} aria-label={text} aria-describedby={hover?tooltipId:undefined} onMouseEnter={()=>setHover({x:x(p.x),text})} onMouseLeave={()=>setHover(null)} onFocus={()=>setHover({x:x(p.x),text})} onBlur={()=>setHover(null)}/>;})}
-  </svg></div><ul aria-label="Legenda dos fornecedores e referências" style={{listStyle:'none',padding:0,display:'grid',gap:8}}>{suppliers.map((id,i)=><li key={id}><span style={{color:colors[i%colors.length]}}>●</span> {shown.find(r=>r.supplier.id===id)!.supplier.data.tradeName}</li>)}{references.length?<li><span style={{color:'#f6d052'}}>┄</span> Referência desejada ACL por ano de fornecimento</li>:null}</ul>
-  <p>Preços em R$/MWh; meses ausentes não são interpolados. Passe o mouse ou navegue pelos pontos com Tab para consultar fornecedor, período e preço. A referência desejada orienta a oferta e não comprova contratação ou economia.</p>{rows.length>shown.length?<p>O gráfico mostra as últimas 250 observações do recorte. A tabela mantém os registros elegíveis completos; refine os filtros para detalhar.</p>:null}
+ const tooltipId=useId(),[hover,setHover]=useState<string|null>(null);
+ if(!rows.length)return <p>Nenhum preço elegível neste recorte.</p>;
+ const peak=Math.max(...rows.map(r=>r.price),...rows.map(r=>referencePrice(r)??0))*1.15,suppliers=Array.from(new Set(rows.map(r=>r.supplier.id)));
+ return <section aria-label="Gráfico de preços do Trading Hub" style={{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:24}}>
+ {suppliers.map(id=>{const all=rows.filter(r=>r.supplier.id===id),shown=all.slice(-100),width=Math.max(600,shown.length*85+100),step=(width-110)/shown.length,y=(n:number)=>220-n/peak*175;return <section key={id} aria-label={'Preços de '+all[0].supplier.data.tradeName}>
+ <h3>{all[0].supplier.data.tradeName}</h3><div style={{overflowX:'auto'}}><svg viewBox={`0 0 ${width} 310`} role="img" aria-label={`Colunas verticais de preços de ${all[0].supplier.data.tradeName}, em R$/MWh no eixo vertical`} style={{display:'block',width:'100%',minWidth:width}}>
+ {[0,1,2,3,4].map(i=>{const v=peak*i/4;return <g key={i}><line x1="75" y1={y(v)} x2={width-25} y2={y(v)} stroke="#466681" strokeDasharray="3 4"/><text x="67" y={y(v)+4} textAnchor="end" fill="currentColor" fontSize="12">{money(v)}</text></g>;})}
+ <text x="15" y="22" fill="currentColor" fontSize="12">Preço · R$/MWh</text>
+ {shown.map((r,i)=>{const x=80+i*step,period=axis==='supply'?monthValue(r.start):r.proposal.created_at.slice(0,7),label=period.slice(5)+'/'+period.slice(0,4),text=`${r.supplier.data.tradeName} · ${r.opportunity.data.title} · ${label} · R$ ${money(r.price)}/MWh`,key=r.proposal.id;return <g key={key}>
+ <rect data-trading-price-bar="true" x={x+step*.18} y={y(r.price)} width={Math.max(8,step*.64)} height={220-y(r.price)} fill="#38c4f4" tabIndex={0} aria-label={text} aria-describedby={hover?tooltipId:undefined} onMouseEnter={()=>setHover(text)} onMouseLeave={()=>setHover(null)} onFocus={()=>setHover(text)} onBlur={()=>setHover(null)}><title>{text}</title></rect>
+ {referencePrice(r)!==null?<line x1={x+step*.1} x2={x+step*.9} y1={y(referencePrice(r)!)} y2={y(referencePrice(r)!)} stroke="#f6d052" strokeWidth="3" strokeDasharray="5 3"><title>Referência desejada · R$ {money(referencePrice(r)!)}/MWh</title></line>:null}
+ <circle cx={x+step*.5} cy={y(r.price)} r="3" fill="#38c4f4" aria-label={text} onMouseEnter={()=>setHover(text)} onMouseLeave={()=>setHover(null)}/>
+ <text x={x+step*.5} y={y(r.price)-7} textAnchor="middle" fill="currentColor" fontSize="11">{money(r.price)}</text>
+ <text x={x+step*.5} y="242" textAnchor="middle" fill="currentColor" fontSize="12">{label}</text><text x={x+step*.5} y="260" textAnchor="middle" fill="currentColor" fontSize="10">{i+1}</text></g>;})}
+ <text x={width/2} y="294" textAnchor="middle" fill="currentColor" fontSize="12">{axis==='supply'?'Fornecimento':'Recebimento'} · mês/ano</text></svg></div>
+ <details><summary>Identificação das colunas de {all[0].supplier.data.tradeName}</summary><ol>{shown.map(r=><li key={r.proposal.id}>{r.opportunity.data.title} · {monthValue(r.start)} a {monthValue(r.end)} · R$ {money(r.price)}/MWh</li>)}</ol></details>{all.length>shown.length?<p>Últimas 100 observações deste fornecedor. Refine os filtros para detalhar; a tabela preserva o recorte completo.</p>:null}</section>;})}
+ <ul aria-label="Legenda dos fornecedores e referências">{suppliers.map(id=><li key={id}>{rows.find(r=>r.supplier.id===id)!.supplier.data.tradeName}</li>)}{rows.some(r=>referencePrice(r)!==null)?<li>Referência desejada ACL por ano de fornecimento · linha amarela</li>:null}</ul>
+ <p id={tooltipId} role={hover?"tooltip":"status"} style={{minHeight:24,background:'transparent'}}>{hover??'Passe o mouse ou use Tab nas colunas para conferir a cotação, unidade e preço.'}</p><p>Escala vertical comum a todos os fornecedores. Cada coluna representa uma observação por unidade e período; lacunas não representam preço zero. Histórico não autoriza contratação.</p>
  </section>;
 }

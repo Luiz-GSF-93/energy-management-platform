@@ -15,6 +15,7 @@ export class TradingClientMonitorController{
 export class TradingClientMonitorPublicController{
  constructor(private service:TradingClientMonitorService){}
  @Public() @Get() @Header('Cache-Control','no-store') view(@Headers('x-trading-session') s:string,@Query() q:Record<string,string>){return this.service.view(s,q);}
+ @Public() @Post('opened') @Header('Cache-Control','no-store') opened(@Headers('x-trading-token') t:string){return this.service.opened(t);}
  @Public() @Post('challenge') @Header('Cache-Control','no-store') challenge(@Headers('x-trading-token') t:string){return this.service.challenge(t);}
  @Public() @Post('verify') @Header('Cache-Control','no-store') verify(@Headers('x-trading-token') t:string,@Body() b:unknown){return this.service.verify(t,b);}
 }

@@ -11,6 +11,10 @@ on:
       - 'frontend/app/backoffice/trading-hub/TradingResendDialog.tsx'
       - 'backend/test/trading-resend-database.cjs'
       - 'backend/test/database/trading-reentry.test.mjs'
+      - 'backend/test/database/trading-client-monitor.test.mjs'
+      - 'backend/src/database/migrations/20261382_trading_monitor_presence.sql'
+      - 'frontend/test/trading-analysis.cjs'
+      - 'frontend/test/trading-client-presence.cjs'
       - 'backend/src/database/migrations/20261338_trading_supplier_reentry.sql'
       - 'frontend/test/trading-reentry.cjs'
       - 'frontend/app/cotacao/**'
@@ -31,13 +35,13 @@ jobs:
         working-directory: backend
       - run: node node_modules/jest/bin/jest.js --runInBand --silent src/modules/trading-hub
         working-directory: backend
-      - run: node test/trading-resend-database.cjs && node test/database/trading-reentry.test.mjs
+      - run: node test/trading-resend-database.cjs && node test/database/trading-reentry.test.mjs && node test/database/trading-client-monitor.test.mjs
         working-directory: backend
       - run: npm run build
         working-directory: backend
       - run: npm ci --ignore-scripts
         working-directory: frontend
-      - run: node test/trading-period-suppliers.cjs && node test/trading-reentry.cjs && node test/trading-required-fields.cjs && node test/trading-resend.cjs && node test/user-access-governance.cjs
+      - run: node test/trading-analysis.cjs && node test/trading-client-presence.cjs && node test/trading-period-suppliers.cjs && node test/trading-reentry.cjs && node test/trading-required-fields.cjs && node test/trading-resend.cjs && node test/user-access-governance.cjs
         working-directory: frontend
       - run: node node_modules/typescript/bin/tsc --noEmit --incremental false
         working-directory: frontend
