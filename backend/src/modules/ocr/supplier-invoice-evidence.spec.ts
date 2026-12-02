@@ -1,3 +1,4 @@
+import {withSupplierInvoiceContinuation} from './supplier-invoice-evidence';
 import {confirmedSupplierInstallation,collectSupplierInvoiceEvidence,supplierInvoiceEvidenceDraft,supplierInvoiceAllocationInput} from './supplier-invoice-evidence';
 import {settlementHash} from './documented-supplier-settlement';
 import {calculationAutofillPlan} from './calculation-autofill.model';
@@ -48,4 +49,11 @@ it('uses an explicitly allocated PROINFA volume for energy coverage without subt
  const c=context();c.manualAuthor='operator';c.manualOverrides.supplierInvoiceAllocation={...allocation(),lossReference:{percent:'3.0356',source:'Monthly report loss ratio confirmed by operator.'},energyCredit:{kind:'PROINFA',quantityMwh:'0.200',source:'Monthly PROINFA volume and allocation confirmed by operator.'}};
  const r=supplierInvoiceEvidenceDraft(c);expect((r as any)?.energyCoverage).toMatchObject({availableMwh:'1.700000000000',creditMwh:'0.200000000000',shortfallMwh:'0.000000000000',state:'COVERED'});expect(r?.supplier.totalAmount).toBe('300.00');expect(r?.financialApproval).toBe(false);
  c.manualOverrides.supplierInvoiceAllocation.energyCredit.quantityMwh='-1';expect(supplierInvoiceEvidenceDraft(c)?.state).toBe('PENDING');
+});
+
+describe('saved invoice coverage continuation',()=>{
+ const allocation={documentId:'old-note',fileHash:'a'.repeat(64),coverage:'FULL',reason:'Confirma��o anterior preservada para conferir.'};
+ it('turns an unavailable confirmed invoice into a specific pending source without discarding the decision',()=>{const c={manualOverrides:{supplierInvoiceAllocation:allocation},contractDraft:{supplier:{totalAmount:'999.00'}}},before=JSON.stringify(c),r=withSupplierInvoiceContinuation(c,null);expect(r.contractDraft).toBeNull();expect(r.manualOverrides.supplierInvoiceAllocation).toBe(allocation);expect(r.supplierInvoiceAllocationReview).toMatchObject({code:'SUPPLIER_INVOICE_REVIEW',documentId:'old-note',financialApproval:false});expect(JSON.stringify(c)).toBe(before);});
+ it('retains a changed-invoice explanation without asserting the previous coverage',()=>{const draft={source:{},requirements:[{code:'SUPPLIER_INVOICE_REVIEW',message:'A nota mudou depois da confirma��o de cobertura.'}]},r=withSupplierInvoiceContinuation({manualOverrides:{supplierInvoiceAllocation:allocation}},draft);expect(r.contractDraft).toBe(draft);expect(r.supplierInvoiceAllocationReview.message).toContain('A nota mudou');});
+ it('leaves verified current coverage and the existing set verification unchanged',()=>{const draft={source:{allocation}},c={manualOverrides:{supplierInvoiceAllocation:allocation}};expect(withSupplierInvoiceContinuation(c,draft)).toEqual({...c,contractDraft:draft});expect(withSupplierInvoiceContinuation({...c,supplierInvoiceProposal:{setVersion:1}},null)).not.toHaveProperty('supplierInvoiceAllocationReview');expect(withSupplierInvoiceContinuation({},null)).toEqual({});});
 });
