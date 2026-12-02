@@ -28,11 +28,14 @@ export function publishedUsage(rows:any[],org:string,unitIds:string[],from:strin
    demand:number(fields.demandSingle),demandPeak:number(fields.demandPeak),demandOffPeak:number(fields.demandOffPeak),
    contracted:number(fields['unit:contracted_demand']),contractedPeak:number(fields['unit:contracted_demand_peak']),contractedOffPeak:number(fields['unit:contracted_demand_off_peak'])};
  });
- type UsageMonth={month:string;coveredUnits:number;expectedUnits:number}&Record<'peak'|'offPeak'|'demand'|'demandPeak'|'demandOffPeak'|'contracted'|'contractedPeak'|'contractedOffPeak',number|null>;
+ type UsageMonth={month:string;coveredUnits:number;expectedUnits:number;available:Record<string,number|null>;coverage:Record<string,number>}&Record<'peak'|'offPeak'|'demand'|'demandPeak'|'demandOffPeak'|'contracted'|'contractedPeak'|'contractedOffPeak',number|null>;
  const months:UsageMonth[]=[];let cursor=from;
  while(cursor<=to){const selected=sources.filter(r=>r.month===cursor),complete=selected.length===unitIds.length&&unitIds.length>0;
   const sum=(key:keyof typeof sources[number])=>complete&&selected.every(r=>typeof r[key]==='number')?selected.reduce((n,r)=>n+(r[key] as number),0):null;
-  months.push({month:cursor,coveredUnits:selected.length,expectedUnits:unitIds.length,peak:sum('peak'),offPeak:sum('offPeak'),demand:sum('demand'),demandPeak:sum('demandPeak'),demandOffPeak:sum('demandOffPeak'),contracted:sum('contracted'),contractedPeak:sum('contractedPeak'),contractedOffPeak:sum('contractedOffPeak')});
+  const keys=['peak','offPeak','demand','demandPeak','demandOffPeak'] as const;
+  const available=Object.fromEntries(keys.map(key=>{const proven=selected.filter(r=>r[key]!==null);return [key,proven.length?proven.reduce((n,r)=>n+r[key]!,0):null];}));
+  const coverage=Object.fromEntries(keys.map(key=>[key,selected.filter(r=>r[key]!==null).length]));
+  months.push({available,coverage,month:cursor,coveredUnits:selected.length,expectedUnits:unitIds.length,peak:sum('peak'),offPeak:sum('offPeak'),demand:sum('demand'),demandPeak:sum('demandPeak'),demandOffPeak:sum('demandOffPeak'),contracted:sum('contracted'),contractedPeak:sum('contractedPeak'),contractedOffPeak:sum('contractedOffPeak')});
   const d=new Date(cursor+'-01T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+1);cursor=d.toISOString().slice(0,7);
  }
  const cards=([['demand','contracted','Única'],['demandPeak','contractedPeak','Ponta'],['demandOffPeak','contractedOffPeak','Fora ponta']] as const).map(([measured,contracted,label])=>{

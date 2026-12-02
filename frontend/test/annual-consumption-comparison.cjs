@@ -19,7 +19,7 @@ const planning={state:'AVAILABLE',cutoff:'2026-01',calculatedAt:'2026-10-29T12:0
  await act(async()=>root.render(React.createElement(Comparison,{planning})));
  assert.equal(document.querySelector('select').value,'2026');assert.equal(document.querySelectorAll('rect[role=button]').length,12);assert.equal(document.querySelectorAll('tbody tr').length,12);
  assert.ok(document.querySelector('svg').textContent.includes('Jan'));assert.ok(document.querySelector('svg').textContent.includes('Dez'));
- assert.equal(document.querySelectorAll('input[type=checkbox]').length,4);assert.ok(document.body.textContent.includes('rotina de operação'));assert.ok(document.body.textContent.includes('Converse com seu consultor'));assert.ok(document.body.textContent.includes('Referência preliminar'));
+ assert.equal(document.querySelectorAll('input[type=checkbox]').length,6);assert.ok(document.body.textContent.includes('rotina de operação'));assert.ok(document.body.textContent.includes('Converse com seu consultor'));assert.ok(document.body.textContent.includes('Referência preliminar'));
  assert.ok(document.body.textContent.includes('2026 · simulado'));assert.ok(document.body.textContent.includes('2025 · histórico'));assert.ok(document.body.textContent.includes('12 meses'));assert.ok(document.body.textContent.includes('1 mês(es)'));
  const circles=document.querySelectorAll('circle').length;await act(async()=>document.querySelector('input[type=checkbox]').click());assert.ok(document.querySelectorAll('circle').length<circles);
  await act(async()=>document.querySelectorAll('rect[role=button]')[1].dispatchEvent(new MouseEvent('mouseover',{bubbles:true})));assert.ok(document.querySelector('[aria-live=polite]').textContent.startsWith('2026-02'));
@@ -43,5 +43,8 @@ const planning={state:'AVAILABLE',cutoff:'2026-01',calculatedAt:'2026-10-29T12:0
  assert.ok(!advice().includes('O consumo foi menor em'));
  await act(async()=>root.render(React.createElement(Comparison,{key:'zero',planning:{...negativePlanning,years:[{...year,rows:negativeRows.map((r,i)=>i===0?{...r,publishedKwh:'300',difference:{kwh:'0',percent:'0'},dailyDifference:{kwh:'0',percent:'0'}}:r)}]}})));
  assert.ok(!advice().includes('consumo mensal foi menor'));
+ const partialRows=rows.map((r,i)=>i===0?{...r,publishedKwh:null,previousKwh:null,availablePublishedKwh:'250',publishedUnits:1,expectedUnits:2,difference:{kwh:null,percent:null},versusSimulation:{kwh:null,percent:null}}:r);
+ await act(async()=>root.render(React.createElement(Comparison,{key:'partial',planning:{...planning,years:[{...year,comparableMonths:0,rows:partialRows}]}})));
+ assert.ok(document.body.textContent.includes('Realizado parcial: 250 kWh'));assert.ok(document.body.textContent.includes('1/2 unidades publicadas'));assert.ok(document.body.textContent.includes('Sem pares de histórico aprovado'));
  await act(async()=>root.unmount());console.log('Annual planning UI: navigation, retained state, lower monthly consumption versus daily increase, recurring comparable months, ties and zero variation passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

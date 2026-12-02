@@ -23,6 +23,7 @@ on:
       - 'backend/src/database/migrations/20261209*.sql'
       - 'backend/src/database/migrations/20261210*.sql'
       - 'backend/src/database/migrations/20261211*.sql'
+      - 'backend/src/database/migrations/20261385*.sql'
       - 'frontend/app/components/PublishedClientInsights*'
       - 'frontend/test/portal-composition-corrections.cjs'
       - 'backend/src/modules/ocr/ocr-identity-resume*'

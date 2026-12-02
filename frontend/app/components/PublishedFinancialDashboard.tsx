@@ -33,7 +33,7 @@ export default function PublishedFinancialDashboard({organizationId,organization
  const publicationsId=useId(),[publicationsOpen,setPublicationsOpen]=useState(false);
  const current=new Date(),initial={from:current.getFullYear()+'-01',to:current.getFullYear()+'-12',customerId:''};
  const [filters,setFilters]=useState<Filters>(initial),[request,setRequest]=useState({...initial,revision:0}),[data,setData]=useState<Data|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[customers,setCustomers]=useState<{id:string;name:string}[]>([]);
- const reading=useReadingRefresh({defer:audience==='client',scope:JSON.stringify([organizationId,audience,previewCustomerId,request,scopeUnits]),data,apply:setData});
+ const reading=useReadingRefresh({defer:audience==='client',autoApplyMs:3000,scope:JSON.stringify([organizationId,audience,previewCustomerId,request,scopeUnits]),data,apply:setData});
  useEffect(()=>{
   const abort=new AbortController();let cancelled=false;
   const scope=JSON.stringify([organizationId,audience,previewCustomerId,request,scopeUnits]);if(scopeRef.current!==scope){scopeRef.current=scope;setData(null);setError('');setLoading(true);setPublicationsOpen(false);}

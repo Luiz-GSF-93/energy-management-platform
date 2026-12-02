@@ -18,7 +18,7 @@ export default function PublishedForecastDashboard(){
  const [planning,setPlanning]=useState<Planning[]>([]);
  const [rows,setRows]=useState<Published[]|null>(null),[error,setError]=useState(''),[revision,setRevision]=useState(0),[selected,setSelected]=useState('');
  const applyReading=useCallback((data:ForecastReading)=>{setConsolidated(data.consolidatedAnnual??null);setPlanning(data.currentPlanning??[]);setRows(data.rows);setSelected(old=>data.rows.some(r=>r.id===old)||data.currentPlanning?.some(p=>p.forecastId===old)?old:data.currentPlanning?.[0]?.forecastId??data.rows[0]?.id??'');},[]);
- const reading=useReadingRefresh<ForecastReading>({defer:true,scope:scopeUnits,data:rows===null?null:{rows,currentPlanning:planning,consolidatedAnnual:consolidated},apply:applyReading});
+ const reading=useReadingRefresh<ForecastReading>({defer:true,autoApplyMs:3000,scope:scopeUnits,data:rows===null?null:{rows,currentPlanning:planning,consolidatedAnnual:consolidated},apply:applyReading});
  useEffect(()=>{
   const abort=new AbortController();let cancelled=false;
   if(scopeRef.current!==scopeUnits){scopeRef.current=scopeUnits;setRows(null);setPlanning([]);setConsolidated(null);setError('');}

@@ -13,14 +13,32 @@ export function financialDetail(r:any,original:any){
   const ccee=(Array.isArray(r.cceeCosts)?r.cceeCosts:[]).filter((c:any)=>{try{return c.closingHash===r.sourceHash&&c.state==='PUBLISHED'&&c.provider==='CCEE'&&c.month===r.month&&typeof c.sourceReference==='string'&&c.sourceReference.length>0&&money(c.amount)>=0n;}catch{return false;}});
   if(new Set(ccee.map((c:any)=>c.sourceReference+'|'+c.label)).size!==ccee.length)throw Error('Ambiguous CCEE cost source');
   // These items come from the same immutable published report, never current monthly drafts.
-  const publishedItems=Array.isArray(r.publishedCostItems)?r.publishedCostItems:[];
+  const publishedItems=Array.isArray(r.publishedCostItems)?[...r.publishedCostItems]:[];
+  // Explicit frozen estimates remain estimates; total reconciliation rejects duplicates.
+  let estimateValid=true;
+  try {
+    const estimates=r.publishedEstimates??[];
+    if(!Array.isArray(estimates)||estimates.length>1)throw Error();
+    for(const e of estimates){
+      if(e.format!=='ccee-weighted-estimate-1'||e.state!=='ESTIMATED'||e.month!==r.month||!Array.isArray(e.items)||!e.items.length||new Set(e.items.map((i:any)=>i.key)).size!==e.items.length)throw Error();
+      let total=0n;
+      for(const i of e.items){
+        if(typeof i.key!=='string'||!i.key||i.category!=='CCEE'||i.scenario!=='ACL'||i.nature!=='ESTIMATED'||!['COST','CREDIT'].includes(i.effect)||money(i.amount)<0n)throw Error();
+        total+=i.effect==='CREDIT'?-money(i.amount):money(i.amount);
+      }
+      if(total!==money(e.total))throw Error();
+      publishedItems.push(...e.items.map((i:any)=>({id:'estimate:'+i.key,category:'CCEE_ESTIMATED',label:'CCEE · estimativa incorporada ao fechamento publicado',amount:i.amount,effect:i.effect,source:'Premissa preservada na publicação'})));
+    }
+  }catch{estimateValid=false;}
+
   const publishedGroups=new Map<string,{key:string;label:string;amount:bigint}>();
-  let publishedCostsValid=true;
+  let publishedCostsValid=estimateValid;
+  if(!estimateValid)result.composition=null;
   try {
     if(new Set(publishedItems.map((c:any)=>c.id)).size!==publishedItems.length)throw Error();
     for(const c of publishedItems){
       if(typeof c.id!=='string'||!c.id||!['COST','CREDIT'].includes(c.effect)||typeof c.source!=='string'||!c.source.trim()||['SUPPLIER_INVOICE','SUPPLIER_EXTRA_ENERGY'].includes(c.category)||money(c.amount)<0n)throw Error();
-      const key=c.category==='CCEE'?'ccee-published':c.category==='TAX'?'tax-published':'other-published',label=c.category==='CCEE'?'CCEE · encargos e ajustes publicados':c.category==='TAX'?'Tributos adicionais publicados':'Outros custos publicados';
+      const key=c.category==='CCEE_ESTIMATED'?'ccee-estimated':c.category==='CCEE'?'ccee-published':c.category==='TAX'?'tax-published':'other-published',label=c.category==='CCEE_ESTIMATED'?'CCEE · estimativa publicada':c.category==='CCEE'?'CCEE · encargos e ajustes publicados':c.category==='TAX'?'Tributos adicionais publicados':'Outros custos publicados';
       const before=publishedGroups.get(key);publishedGroups.set(key,{key,label,amount:(before?.amount??0n)+(c.effect==='CREDIT'?-money(c.amount):money(c.amount))});
     }
   }catch{publishedCostsValid=false;publishedGroups.clear();}
@@ -69,7 +87,7 @@ export function financialDetail(r:any,original:any){
   } catch {result.compositionNotice=result.compositionNotice+' '+result.taxNotice;}
   // CCEE items must be tied to this exact immutable closing; never add them to an old total.
   result.ccee=ccee.map((c:any)=>({label:c.label,amount:c.amount,month:c.month,paymentStatus:c.paymentStatus==='CONFIRMED'&&/^[a-f0-9]{64}$/.test(c.paymentEvidenceHash??'')?'CONFIRMED':'NOT_DEMONSTRATED',includedInTotal:result.composition?.some((p:any)=>p.key.startsWith('ccee-'))&&additional.includes(c),source:c.sourceReference}));
-  if(usedPublishedCosts&&result.composition)result.ccee=publishedItems.filter((c:any)=>c.category==='CCEE').map((c:any)=>({label:c.label,amount:c.effect==='CREDIT'?feeMoney(-money(c.amount)):c.amount,effect:c.effect,month:r.month,paymentStatus:'NOT_DEMONSTRATED',includedInTotal:true}));
+  if(usedPublishedCosts&&result.composition)result.ccee=publishedItems.filter((c:any)=>['CCEE','CCEE_ESTIMATED'].includes(c.category)).map((c:any)=>({nature:c.category==='CCEE_ESTIMATED'?'ESTIMATED':'PUBLISHED_COST',label:c.label,amount:c.effect==='CREDIT'?feeMoney(-money(c.amount)):c.amount,effect:c.effect,month:r.month,paymentStatus:'NOT_DEMONSTRATED',includedInTotal:true}));
   result.credits=(r.retained??[]).filter((c:any)=>{try{return money(c.amount)<0n;}catch{return false;}}).map((c:any)=>({label:c.label,amount:c.amount,notice:'Crédito já considerado no saldo da fatura; não é somado novamente.'}));
   try {
     const fields=new Map((r.fields??[]).map((f:any)=>[f.key,f.value]));

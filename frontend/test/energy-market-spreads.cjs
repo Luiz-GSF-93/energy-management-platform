@@ -25,6 +25,8 @@ const month={month:'2026-01',acr:'600.00',acl:'300.00',pld:'180.12',pldSpread5:'
  for(const el of document.querySelectorAll('path,circle'))assert.ok(!/NaN|Infinity/.test(el.outerHTML));
  assert.equal(document.querySelectorAll('circle').length,0);
  await act(async()=>document.querySelector('[aria-label="Valores de 2026-02"]').click());assert.ok(document.body.textContent.includes('Não disponível'));
+ await act(async()=>root.render(React.createElement(Chart,{months:[{...oldApi,availablePrices:{acr:'300.00',acl:'200.00',coveredUnits:1,expectedUnits:2}}],footer:'Partial published sources'})));
+ await act(async()=>document.querySelector('[aria-label="Valores de 2026-02"]').click());assert.ok(document.body.textContent.includes('Cobertura parcial: 1/2'));assert.equal(document.querySelectorAll('circle').length,2);
  await act(async()=>root.unmount());
  console.log('Energy market: 16 display, missing-data and legacy-API checks passed');
 }catch(e){console.error(e);process.exitCode=1;}})();
