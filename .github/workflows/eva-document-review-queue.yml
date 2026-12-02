@@ -38,7 +38,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
       - run: npm ci --ignore-scripts
         working-directory: backend
       - run: node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/modules/ocr/eva-document-review.service.spec.ts src/modules/ocr/eva-manual-preparation.spec.ts src/modules/operations/operations.service.spec.ts src/modules/portal-workspace/automatic-intake.service.spec.ts src/modules/ocr/eva-assisted-closing.service.spec.ts
