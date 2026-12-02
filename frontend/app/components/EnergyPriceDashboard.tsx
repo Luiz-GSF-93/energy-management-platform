@@ -17,7 +17,7 @@ export default function EnergyPriceDashboard({organizationId,audience='backoffic
  const scopeRef=useRef('');
  const [year,setYear]=useState(new Date().getFullYear()),[customer,setCustomer]=useState(''),[unit,setUnit]=useState(''),[options,setOptions]=useState<Unit[]>([]),[data,setData]=useState<Data|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[revision,setRevision]=useState(0),[publishing,setPublishing]=useState(false),[checked,setChecked]=useState<string[]>([]);
  const [refreshing,setRefreshing]=useState(false),[updatedAt,setUpdatedAt]=useState<string|null>(null);
- const reading=useReadingRefresh({defer:audience==='client',scope:JSON.stringify([organizationId,audience,year,customer,unit,scopeUnits]),data,apply:setData});
+ const reading=useReadingRefresh({defer:audience==='client',autoApplyMs:3000,scope:JSON.stringify([organizationId,audience,year,customer,unit,scopeUnits]),data,apply:setData});
  const publicationRevision=usePublicationRefresh({paused:refreshing||publishing||checked.length>0});
  useEffect(()=>{
   const abort=new AbortController();let current=true;

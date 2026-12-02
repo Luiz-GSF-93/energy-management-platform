@@ -6,3 +6,5 @@ describe('consolidated selected-unit planning',()=>{
  it('ignores unselected units and keeps their source fingerprints out of output',()=>{const r=sum([plan('a','50'),plan('b','150'),plan('private-other','999')],['a','b'])!;expect(JSON.stringify(r)).not.toContain('private-other');expect(r.years[0].estimatedYearKwh).toBe('200.000000');});
  it('does not duplicate a single-unit forecast as a consolidated forecast',()=>expect(sum([plan('a','50')],['a'])).toBeNull());
 });
+
+it('retains a partial realized series without inventing another unit or comparing incompatible scopes',()=>{const r=sum([plan('a','50')],['a','b'])!;expect(r.years[0].rows[0]).toMatchObject({publishedKwh:null,availablePublishedKwh:'50.000000',publishedUnits:1,expectedUnits:2,difference:{kwh:null,percent:null},versusSimulation:{kwh:null,percent:null}});expect(r.years[0].rows[1].availablePublishedKwh).toBeNull();});

@@ -17,3 +17,5 @@ describe('Existing invoice due date evidence',()=>{
 describe('EVA payment evidence boundary',()=>{
  it('only includes scoped customer declarations with an explicit non-bank basis',()=>{const row={id:'receipt',unitId:'unit',month:'2026-03',state:'PAID',actorId:'actor',declaredAt:'2026-10-21',revision:1,basis:'CLIENT_DECLARATION_NOT_BANK_CONFIRMATION'};const e=reportEvidence({period:{from:'2026-03',to:'2026-04'},clientPaymentDeclarations:[row,{...row,id:'foreign',unitId:'other'}]},{unitId:'unit',unitName:'Unit',audience:'client'});const payments=e.filter(x=>x.id.startsWith('client-payment'));expect(payments).toHaveLength(1);expect(payments[0].value).toContain('nunca afirmar quitação bancária');expect(payments[0].value).toContain('actor');});
 });
+
+it('exposes partial published subtotals separately while complete consolidation remains null',()=>{const r=publishedUsage([source()],'org',['unit','other'],'2026-03','2026-04');expect(r.months[0]).toMatchObject({peak:null,demand:null,available:{peak:100,offPeak:900,demand:80},coverage:{peak:1,demand:1},coveredUnits:1,expectedUnits:2});expect(r.months[1].available.peak).toBeNull();expect(r.cards).toEqual([]);});

@@ -6,7 +6,7 @@ const React=require('react'),{act}=React,{createRoot}=require('react-dom/client'
 require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true}}).outputText,f);
 const {useReadingRefresh,isTemporaryReadingFailure}=require('../app/components/useReadingRefresh.ts');
 let checks=0,control;const ok=(v,m)=>{assert.ok(v,m);checks++;};
-function Harness({scope='first',defer=true}){const [data,setData]=React.useState(null);const reading=useReadingRefresh({scope,defer,data,apply:setData});control={...reading,data,clearData:()=>{reading.clear();setData(null);}};return React.createElement('section',null,React.createElement('input',{defaultValue:'Filtro do usuário'}),React.createElement('details',null,React.createElement('summary',null,'Detalhes'),React.createElement('p',null,'Texto em leitura')),React.createElement('output',null,data?.value??'Sem consulta'),React.createElement('button',{disabled:!reading.pending,onClick:reading.accept},'Aplicar'));}
+function Harness({scope='first',defer=true,autoApplyMs}){const [data,setData]=React.useState(null);const reading=useReadingRefresh({scope,defer,data,apply:setData,autoApplyMs});control={...reading,data,clearData:()=>{reading.clear();setData(null);}};return React.createElement('section',null,React.createElement('input',{defaultValue:'Filtro do usuário'}),React.createElement('details',null,React.createElement('summary',null,'Detalhes'),React.createElement('p',null,'Texto em leitura')),React.createElement('output',null,data?.value??'Sem consulta'),React.createElement('button',{disabled:!reading.pending,onClick:reading.accept},'Aplicar'));}
 const root=createRoot(document.getElementById('root'));
 (async()=>{try{
  for(const status of [408,429,500,502,503,504,599])ok(isTemporaryReadingFailure({status}),'temporary HTTP may retain reading');
@@ -24,5 +24,10 @@ const root=createRoot(document.getElementById('root'));
  await act(async()=>control.offer({value:'New customer'}));ok(output.textContent==='New customer'&&!control.pending,'first result of new scope is not held behind old reading');
  await act(async()=>{control.offer({value:'Pending'});});await act(async()=>control.clearData());ok(!control.pending&&output.textContent==='Sem consulta','access denial clears visible and pending snapshots');
  await act(async()=>root.render(React.createElement(Harness,{scope:'backoffice',defer:false})));await act(async()=>control.offer({value:'Backoffice 1'}));await act(async()=>control.offer({value:'Backoffice 2'}));ok(output.textContent==='Backoffice 2'&&!control.pending,'backoffice automatic behavior remains available');
+ await act(async()=>root.render(React.createElement(Harness,{scope:'idle',autoApplyMs:1})));
+ await act(async()=>control.offer({value:'Idle 1'}));input.focus();await act(async()=>control.offer({value:'Idle 2'}));
+ await act(async()=>new Promise(r=>setTimeout(r,15)));ok(output.textContent==='Idle 1'&&control.pending,'active filter protects reading while automatic update is pending');
+ input.blur();await act(async()=>new Promise(r=>setTimeout(r,520)));ok(output.textContent==='Idle 2'&&!control.pending,'idle automatic publication update applies without clicking');
+ ok(input===document.querySelector('input')&&input.value==='Período escolhido'&&details.open,'automatic update preserves input, details and DOM identity');
  console.log(checks+' portal reading continuity and access-boundary checks passed');
 }finally{await act(async()=>root.unmount());dom.window.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

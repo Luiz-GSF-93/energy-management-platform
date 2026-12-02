@@ -2,13 +2,14 @@
 import {useId,useState} from 'react';
 import styles from './EnergyPriceChart.module.css';
 
-export type EnergyPriceMonth={month:string;acr:string|null;acl:string|null;pld:string|null;pldSpread5?:string|null;pldSpread10?:string|null;pldSpread15?:string|null;scorePercent:string|null;taxBasis?:string;priceNotice?:string;aclVsPldPercent?:string|null;comparisons?:{key:string;label:string;percent:string|null;basis:string}[]};
+export type EnergyPriceMonth={availablePrices?:{acr:string|null;acl:string|null;coveredUnits:number;expectedUnits:number}|null;month:string;acr:string|null;acl:string|null;pld:string|null;pldSpread5?:string|null;pldSpread10?:string|null;pldSpread15?:string|null;scorePercent:string|null;taxBasis?:string;priceNotice?:string;aclVsPldPercent?:string|null;comparisons?:{key:string;label:string;percent:string|null;basis:string}[]};
 const series=[{key:'acr',label:'Perfil ACR · referência TE',color:'#fbbf24'},{key:'pld',label:'PLD · CCEE',color:'#38bdf8'},{key:'acl',label:'Perfil ACL · valor contratado',color:'#4ade80'},{key:'pldSpread5',label:'Mercado · PLD + 5% estimado',color:'#a78bfa'},{key:'pldSpread10',label:'Mercado · PLD + 10% estimado',color:'#fb923c'},{key:'pldSpread15',label:'Mercado · PLD + 15% estimado',color:'#f472b6'}] as const;
 const monthNames=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
 const price=(value:string|null)=>value===null?'Não disponível':'R$ '+Number(value).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'/MWh';
 
 /** Values arrive calculated and scoped by the API. SVG numbers only position marks. */
-export default function EnergyPriceChart({months,footer}:{months:EnergyPriceMonth[];footer:string}){
+export default function EnergyPriceChart({months:inputMonths,footer}:{months:EnergyPriceMonth[];footer:string}){
+ const months=inputMonths.map(m=>m.availablePrices&&m.availablePrices.coveredUnits<m.availablePrices.expectedUnits&&m.availablePrices.coveredUnits>0?{...m,acr:m.availablePrices.acr,acl:m.availablePrices.acl,scorePercent:null,comparisons:[],priceNotice:'Cobertura parcial: '+m.availablePrices.coveredUnits+'/'+m.availablePrices.expectedUnits+' unidades com preços publicados. Média ponderada apenas dessas unidades; não representa o consolidado completo. '+(m.priceNotice??'')}:m);
  const id=useId(),[selectedMonth,setSelectedMonth]=useState<string|null>(null),[hover,setHover]=useState<number|null>(null),[hidden,setHidden]=useState<string[]>([]);
  const selectedIndex=months.findIndex(m=>m.month===selectedMonth),active=hover??(selectedIndex<0?null:selectedIndex);
  const visible=series.filter(s=>!hidden.includes(s.key));
@@ -17,16 +18,16 @@ export default function EnergyPriceChart({months,footer}:{months:EnergyPriceMont
  const x=(i:number)=>left+(width-left-right)*i/Math.max(1,months.length-1);
  const y=(n:number)=>top+(height-top-bottom)*(1-n/ceiling);
  const paths=(key:typeof series[number]['key'])=>{
-  let connected=false;
+  let connected=false,coverage='';
   return months.map((m,i)=>{if(m[key]==null){connected=false;return '';}
-   const d=(connected?'L':'M')+x(i).toFixed(2)+','+y(Number(m[key])).toFixed(2);connected=true;return d;
+   const nextCoverage=['acr','acl'].includes(key)?String(m.availablePrices?.coveredUnits??'full'):'market';const d=(connected&&coverage===nextCoverage?'L':'M')+x(i).toFixed(2)+','+y(Number(m[key])).toFixed(2);connected=true;coverage=nextCoverage;return d;
   }).join(' ');
  };
  const selected=active===null?null:months[active];
  return <figure className={styles.chart} aria-labelledby={id}>
   <figcaption id={id}>Preço específico da energia <span>R$/MWh</span></figcaption>
   <div role="group" aria-label="Séries visíveis no gráfico"><ul className={styles.legend}>{series.map(s=><li key={s.key}><label><input type="checkbox" checked={!hidden.includes(s.key)} onChange={()=>setHidden(old=>old.includes(s.key)?old.filter(key=>key!==s.key):[...old,s.key])}/><span style={{background:s.color}} aria-hidden="true"/>{s.label}</label></li>)}</ul><div className={styles.controls}><button type="button" onClick={()=>setHidden([])}>Mostrar todas</button><button type="button" onClick={()=>setHidden(series.map(s=>s.key))}>Ocultar todas</button></div></div>
-  <p className={styles.sources}>Perfil ACL: preço médio efetivo da energia faturada, incluindo compras avulsas; não necessariamente o preço-base de um contrato regular. Marque as séries que deseja comparar.</p>
+  <p className={styles.sources}>Meses com cobertura parcial mostram a média apenas das unidades publicadas; selecione o mês para conferir a quantidade. Perfil ACL: preço médio efetivo da energia faturada, incluindo compras avulsas; não necessariamente o preço-base de um contrato regular. Marque as séries que deseja comparar.</p>
   {!visible.length?<p role="status">Selecione uma série para visualizar o gráfico. Os valores e comparações continuam disponíveis por mês.</p>:null}
   <div className={styles.plot}>
    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Comparativo mensal em R$/MWh: referência TE ACR, fornecedor ACL, PLD e spreads estimados de 5%, 10% e 15%. Valores disponíveis nos botões dos meses abaixo.">

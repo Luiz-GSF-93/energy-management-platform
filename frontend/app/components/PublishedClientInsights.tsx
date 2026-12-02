@@ -26,7 +26,7 @@ export default function PublishedClientInsights({organizationId,customerId,from,
  const signature=JSON.stringify(publicationIds),selectedSignature=JSON.stringify([...selection].sort()),periodFrom=year+'-01',periodTo=year+'-12';
  const readingScope=JSON.stringify([organizationId,customerId,periodFrom,periodTo,unit,selectedSignature,scopeUnits]);
  const applyReading=useCallback((value:{response:Response;available:string[];units:{id:string;name:string}[]})=>{setData(value.response);setAvailable(value.available);setUnits(value.units);},[]);
- const reading=useReadingRefresh({defer:true,scope:readingScope,data:data===null?null:{response:data,available,units},apply:applyReading});
+ const reading=useReadingRefresh({defer:true,autoApplyMs:3000,scope:readingScope,data:data===null?null:{response:data,available,units},apply:applyReading});
  const months=Array.from({length:12},(_,i)=>year+'-'+String(i+1).padStart(2,'0'));
  useEffect(()=>{let live=true;const abort=new AbortController();const scope=readingScope;if(scopeRef.current!==scope){scopeRef.current=scope;setData(null);setError('');}const selected=JSON.parse(selectedSignature) as string[];
   const query=new URLSearchParams({from:periodFrom,to:periodTo,...(portalScope?.unitIds?{unitIds:portalScope.unitIds.join(',')}:unit?{unitId:unit}:{}),...(selected.length===1?{month:selected[0]}:{months:selected.join(',')})});
