@@ -1,7 +1,7 @@
 import {EvaManualPreparationQueue} from './eva-manual-preparation.queue';
 import {EvaManualPreparationWorker} from './eva-manual-preparation.worker';
 import {EvaAssistedClosingController} from './eva-assisted-closing.controller';
-import {ServiceUnavailableException} from '@nestjs/common';
+import {ConflictException,ServiceUnavailableException} from '@nestjs/common';
 const id='00000000-0000-4000-8000-000000000100',unit='00000000-0000-4000-8000-000000000001';
 describe('manual preparation gateway and private worker',()=>{
  afterEach(()=>{jest.useRealTimers();jest.restoreAllMocks();});
@@ -66,6 +66,16 @@ describe('manual preparation gateway and private worker',()=>{
   expect(f.rpc).toHaveBeenCalledWith('eva_manual_preparation_worker',expect.objectContaining({p_body:{state:'UNKNOWN',code:'PREPARATION_'+stage.toUpperCase()+'_TIMEOUT'}}));
   expect(JSON.stringify(f.rpc.mock.calls)).not.toContain('PRIVATE_DOCUMENT_AND_KEY');
  });
+ it.each([
+  ['Integridade do fechamento anterior requer conferência.','PREPARATION_PRIOR_INTEGRITY_REVIEW'],
+  ['As fontes da memória contratual mudaram. Reconfira a competência.','PREPARATION_CONTRACT_HISTORY_CHANGED'],
+  ['Uma das notas do conjunto mudou durante a captura. Reconfira todas as fontes antes de preparar.','PREPARATION_SUPPLIER_SET_CHANGED'],
+  ['Fontes ou execução mudaram. Reconfira o histórico.','PREPARATION_DRAFT_SOURCE_CONFLICT'],
+ ])('retains a fixed source diagnosis for %s without replaying work',async(message,code)=>{
+  const f=fixture();f.closing.prepare.mockRejectedValueOnce(new ConflictException(message));await f.worker.runOnce();expect(f.closing.prepare).toHaveBeenCalledTimes(1);
+  expect(f.rpc).toHaveBeenCalledWith('eva_manual_preparation_worker',expect.objectContaining({p_body:{state:'UNKNOWN',code}}));
+ });
+ it('records only a fixed type-error class, never its source values',async()=>{const f=fixture();f.closing.prepare.mockRejectedValueOnce(new TypeError('PRIVATE_SOURCE_VALUE'));await f.worker.runOnce();expect(f.rpc).toHaveBeenCalledWith('eva_manual_preparation_worker',expect.objectContaining({p_body:{state:'UNKNOWN',code:'PREPARATION_SOURCE_TYPE_ERROR'}}));expect(JSON.stringify(f.rpc.mock.calls)).not.toContain('PRIVATE_SOURCE_VALUE');});
  it('rejects a result from another organization instead of marking it successful',async()=>{
   const f=fixture();f.closing.prepare.mockResolvedValueOnce({row:{id:'closing',organization_id:'foreign',customer_id:'customer',month:'2026-08',report:{unitIds:[unit]}}});await f.worker.runOnce();expect(f.rpc).toHaveBeenCalledWith('eva_manual_preparation_worker',expect.objectContaining({p_body:expect.objectContaining({state:'UNKNOWN'})}));
  });

@@ -11,6 +11,25 @@ import {EvaManualPreparationQueue} from './eva-manual-preparation.queue';
 function preparationDiagnostic(error:unknown){
  try{
   const response=(error as any)?.getResponse?.();
+  const message=typeof response==='string'?response:response?.message;
+  const known:Record<string,string>={
+   'Não foi possível confirmar a regra automática dos honorários. Confira a vigência do contrato e se o rateio inclui as unidades atuais. As fontes foram preservadas.':'PREPARATION_FEE_DEFAULT_UNCONFIRMED',
+   'A regra recorrente de honorários foi alterada ou revogada. Confira a regra mensal antes de preparar a nova versão.':'PREPARATION_FEE_DEFAULT_REVIEW',
+   'Integridade do fechamento anterior requer conferência.':'PREPARATION_PRIOR_INTEGRITY_REVIEW',
+   'Fechamento anterior ambíguo.':'PREPARATION_PRIOR_AMBIGUOUS',
+   'Histórico anterior indisponível; nenhuma referência parcial.':'PREPARATION_PRIOR_UNAVAILABLE',
+   'O vínculo ou arquivo mudou durante a consulta.':'PREPARATION_DOCUMENT_CHANGED',
+   'A memória contratual mudou durante a captura. Reconfira as fontes antes de preparar.':'PREPARATION_CONTRACT_MEMORY_CHANGED',
+   'As fontes da memória contratual mudaram. Reconfira a competência.':'PREPARATION_CONTRACT_HISTORY_CHANGED',
+   'A nota documentada mudou durante a captura. Reconfira antes de preparar.':'PREPARATION_SUPPLIER_DOCUMENT_CHANGED',
+   'Uma das notas do conjunto mudou durante a captura. Reconfira todas as fontes antes de preparar.':'PREPARATION_SUPPLIER_SET_CHANGED',
+   'Conjunto completo de unidades indisponível.':'PREPARATION_UNIT_SCOPE_UNAVAILABLE',
+   'Unidades indisponíveis para conferir rateio.':'PREPARATION_UNIT_SCOPE_UNAVAILABLE',
+   'Fontes ou execução mudaram. Reconfira o histórico.':'PREPARATION_DRAFT_SOURCE_CONFLICT',
+   'Resultado não confirmado. Consulte o histórico antes de repetir.':'PREPARATION_DATABASE_UNCONFIRMED',
+  };
+  if(typeof message==='string'&&Object.prototype.hasOwnProperty.call(known,message))return known[message];
+
   if(response?.code==='EVA_CLOSING_COMMAND_UNCONFIRMED'&&['reserve','finish','fee-default'].includes(response.stage))return 'PREPARATION_'+String(response.stage).replace('-','_').toUpperCase()+'_RECEIPT_PENDING';
   if(response?.code==='EVA_CLOSING_SOURCE_TIMEOUT'&&['capture','reserve','finish'].includes(response.stage))return 'PREPARATION_'+String(response.stage).toUpperCase()+'_TIMEOUT';
   if(response?.code==='EVA_READ_UNAVAILABLE'){
@@ -18,6 +37,7 @@ function preparationDiagnostic(error:unknown){
    if(typeof response.read==='string'&&Object.prototype.hasOwnProperty.call(reads,response.read))return reads[response.read];
   }
  }catch{/* Only fixed diagnostics may enter the journal. */}
+ if(error instanceof TypeError)return 'PREPARATION_SOURCE_TYPE_ERROR';
  return 'PREPARATION_RECONCILIATION_REQUIRED';
 }
 
