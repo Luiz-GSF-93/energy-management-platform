@@ -70,5 +70,15 @@ const h={enabled:true,guidedReviewEnabled:true,unitId:'unit',month:props.month,t
  await act(async()=>root.render(React.createElement(C,{...props,key:'stale-manual-review',initialScopeKind:'UNIT'})));assert([...document.querySelectorAll('button')].find(b=>b.textContent==='Aprovar').disabled);assert(document.body.textContent.includes('Atualizar proposta com as fontes atuais'));assert(!calls.some(([,o])=>o?.method==='POST'),'A stale status read must not prepare, approve or publish automatically');
 
  context={user:{id:'new-user'}};api=async()=>({enabled:false});await act(async()=>root.render(React.createElement(C,{...props,key:'new-scope'})));assert.equal(document.body.textContent,'');
- await act(async()=>root.unmount());console.log('PASS assisted UI: disabled fallback, read-only sources, explicit human decision, incomplete guard, rejected correction, no uncertain retry and identity reset.');
+ context={user:{id:'operator'},currentOrganization:{id:'org'}};
+ let publishedCallbacks=0,decisionPosts=0,decisionFailure=true,publicationReceipt=null;
+ const decisionRow={...structuredClone(row),state:'READY_FOR_REVIEW'};
+ api=async(p,o)=>{if(p.endsWith('/decision')&&o?.method==='POST'){decisionPosts++;assert.equal(o.body.disclose,true);if(decisionFailure)throw Error('Conferir a regra de honorários desta versão.');return {row:{...decisionRow,state:'APPROVED',...(publicationReceipt?{publication:publicationReceipt}:{})}};}return {...h,approvalPublishes:true,rows:[decisionRow],publications:[]};};
+ const confirmDecision=async key=>{await act(async()=>root.render(React.createElement(C,{...props,key,onPublished:()=>publishedCallbacks++})));await click('Aprovar');await act(async()=>{const form=document.querySelector('section[aria-label="Confirmação da decisão"]'),a=form.querySelector('textarea');Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype,'value').set.call(a,'Conferido e aprovado pelo responsável desta versão.');a.dispatchEvent(new Event('input',{bubbles:true}));form.querySelector('input[type=checkbox]').click();});await click('Confirmar aprovação');};
+ await confirmDecision('decision-rejected');let decisionForm=document.querySelector('section[aria-label="Confirmação da decisão"]');assert(decisionForm.querySelector('[role=alert]').textContent.includes('honorários'));assert(decisionForm.querySelector('textarea').value.includes('responsável'));assert.equal(publishedCallbacks,0);assert.equal(decisionPosts,1);
+ decisionFailure=false;await confirmDecision('approved-without-publication');assert.equal(publishedCallbacks,0);
+ publicationReceipt={id:'pub',closingId:'different-closing',state:'PUBLISHED'};await confirmDecision('wrong-publication-source');assert.equal(publishedCallbacks,0);
+ publicationReceipt={id:'pub',closingId:decisionRow.id,state:'PUBLISHED'};await confirmDecision('atomic-publication-confirmed');assert.equal(publishedCallbacks,1);assert.equal(decisionPosts,4);
+ await act(async()=>root.unmount());
+ console.log('PASS assisted UI: disabled fallback, read-only sources, explicit human decision, incomplete guard, rejected correction, no uncertain retry and identity reset.');
  }finally{dom.window.close()}})().catch(e=>{console.error(e);process.exitCode=1});
