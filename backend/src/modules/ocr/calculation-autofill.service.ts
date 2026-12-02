@@ -1,3 +1,4 @@
+import {withSupplierInvoiceContinuation} from './supplier-invoice-evidence';
 import {validatedCceeCostHistory} from './ccee-validated-cost-history';
 import {commercialClosingHistory} from './commercial-closing-history';
 import {supplierInvoiceCostDraft,supplierInvoiceCostIdentity} from './supplier-invoice-cost-draft';
@@ -124,11 +125,7 @@ export class CalculationAutofillService{
     c.contractDraft=documentedSupplierSettlement(c,regular);
    }
   }
-  const invoiceDraft=supplierInvoiceEvidenceDraft(c);if(invoiceDraft)c.contractDraft=invoiceDraft;
-  if(c.manualOverrides.supplierInvoiceAllocation&&!invoiceDraft?.source.allocation&&!c.supplierInvoiceProposal?.setVersion){
-   const reason=invoiceDraft?.requirements.find((r:any)=>r.code==='SUPPLIER_INVOICE_REVIEW')?.message;
-   throw new ConflictException(reason??'Não foi possível identificar uma NF única verificada para a cobertura selecionada. Atualize os documentos da competência.');
-  }
+  c=withSupplierInvoiceContinuation(c,supplierInvoiceEvidenceDraft(c));
   const plan=calculationAutofillPlan(c,libraries);
   // External sources identify one preparation. Existing manual drafts are not overwritten on replay.
   const basis=autofillHash({...invoiceInterpretationBasis(c.layout),...supplierInvoiceCostIdentity(c),...(c.officialTariffFlag?{officialTariffFlag:c.officialTariffFlag}:{}),cceeEstimate:c.cceeEstimate??null,supplierInvoiceProposal:c.supplierInvoiceProposal??null,v:documentedSettlementEnabled()?6:5,...(contractClosingDraftEnabled()?{contractDraft:c.contractDraft,indexMemories:c.indexMemories}:{}),...(c.sourcePreparation?{sourcePreparation:c.sourcePreparation}:{}),...(documentedSettlementEnabled()?{documentedInvoice:c.documentedSupplierInvoice??null}:{}),manual:c.manualOverrides,manualAuthor:c.manualAuthor,reference:c.reference?{id:c.reference.id,hash:c.reference.hash}:null,customerUnits:c.customerUnits,document:c.document,evidence:c.evidenceToken,unit:c.unit,...(c.closingDemandSource?{demandSource:c.closingDemandSource}:{}),contracts:c.captured.contracts,prices:c.captured.prices,management:c.captured.management,adjustments:c.captured.adjustments,feeRules:c.captured.feeRules,billingRules:c.captured.billingRules,approvedParameters:c.captured.parameters.filter((p:any)=>p.status==='APPROVED'),validatedMonthly:c.captured.monthly.filter((p:any)=>p.status==='VALIDATED'),validatedCosts:c.captured.monthlyCosts.filter((p:any)=>p.status==='VALIDATED'),libraries});
@@ -165,6 +162,10 @@ export class CalculationAutofillService{
   if(!c.available||c.token!==body.token)throw new ConflictException('Atualize as fontes antes de preparar.');
   const reserved=await this.rpc('reserve',scope,t,body.requestId,{basis:c.basis,documentId:c.documentId,sourceHash:c.sourceHash,plan:c.plan});
   if(!reserved.acquired)return {run:reserved.run,replayed:true,current:this.output(c,t),canPublish:false};
+  if(c.c.supplierInvoiceAllocationReview){
+   const run=await this.rpc('finish',scope,t,reserved.run.id,{status:'PARTIAL',receipts:[{label:c.c.supplierInvoiceAllocationReview.message,state:'VERIFY_REQUIRED',kind:'SUPPLIER_INVOICE_REVIEW'}]});
+   return {run,current:this.output(c,t),canPublish:false};
+  }
   let preflight:any={stage:'SOURCE_READ',originalBasis:c.basis,originalToken:c.token};
   let receipts:any[]=[],writesStarted=false,status=c.plan.pending||!c.c.ready?'PARTIAL':'PREPARED';
   try{

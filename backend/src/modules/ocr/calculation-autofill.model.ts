@@ -159,6 +159,10 @@ export function calculationAutofillPlan(c:any,libraries:any[]){
  if(manual.feePercentage!==undefined)setManual('fee:percentage','Honorário variável',manual.feePercentage,'%');
  if(manual.supplierPricePerMwh!==undefined){setManual('supplier:price','Preço de referência do fornecedor',manual.supplierPricePerMwh,'BRL_MWH');const volume=referenceMwh(c.measurements.consumptionTotal),amount=referenceEnergyAmount(manual.supplierPricePerMwh,c.measurements.consumptionTotal);if(volume!==null)setManual('supplier:volume','Consumo atual usado na proposta',volume,'MWh');if(amount!==null)setManual('supplier:regular','Energia regular proposta',amount,'BRL');}
  if(Object.keys(manual).length)observations.push('Condições comerciais informadas pelo operador foram preservadas somente nesta proposta auditada. Tributos, perdas e encargos não informados não foram somados ao preço de referência.');
+ if(c.supplierInvoiceAllocationReview){
+  add('supplier:confirmation','Conferir fonte da NF já confirmada',null,'','ACL','',c.supplierInvoiceAllocationReview.message);
+  observations.push(c.supplierInvoiceAllocationReview.message);
+ }
  const pending=fields.filter(f=>f.state==='PENDING').length,filled=fields.length-pending;
  const sourceConsistent=(c.ready||c.proposalReady)&&(!contractConflicts.length||draft?.state==='COMPLETE')&&(!draft||draft.state==='COMPLETE')&&!c.rates.some((r:any)=>r.state==='CONFLICT')&&!monthlyConflict&&!costConflict&&!measurementWarnings.length;
  const percent=Math.min(sourceConsistent?100:99,fields.length?Math.floor(filled*100/fields.length):0);

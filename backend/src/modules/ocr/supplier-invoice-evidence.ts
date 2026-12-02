@@ -90,3 +90,14 @@ export function confirmedSupplierInstallation(c:any,evidence:any){
  supplierInvoiceAllocationInput(a);
  return {...p,installationIdentity:{matched:true,matchedBy:'OPERATOR_CONFIRMATION',unitMatch:false,addressMatch:false,conflict:false,taxIdentity:{accepted:true,relation:'EXACT'},actor:c.manualAuthor,reason:a.installationConfirmation.reason,documentId:p.documentId,fileHash:p.fileHash,unitId:u.id}};
 }
+
+/** Keep a saved coverage decision auditable when its current invoice cannot be
+ * verified. This is a reviewable source gap, never permission to reuse a price. */
+export function withSupplierInvoiceContinuation(c:any,invoiceDraft:any){
+ const allocation=c.manualOverrides?.supplierInvoiceAllocation;
+ if(allocation&&!invoiceDraft?.source?.allocation&&!c.supplierInvoiceProposal?.setVersion){
+  const message=invoiceDraft?.requirements?.find((r:any)=>r.code==='SUPPLIER_INVOICE_REVIEW')?.message??'A confirmação de cobertura foi preservada, mas não foi possível identificar uma NF única verificada nesta competência. Confira o vínculo e a fonte da nota.';
+  return {...c,contractDraft:invoiceDraft??null,supplierInvoiceAllocationReview:{code:'SUPPLIER_INVOICE_REVIEW',message,documentId:allocation.documentId,fileHash:allocation.fileHash,financialApproval:false}};
+ }
+ return invoiceDraft?{...c,contractDraft:invoiceDraft}:c;
+}
