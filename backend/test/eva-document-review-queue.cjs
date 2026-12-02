@@ -97,6 +97,14 @@ await db.query("INSERT INTO documents VALUES('invoice2','org','customer',$1,'INV
 await db.exec("UPDATE documents SET file_verified=true WHERE id='invoice2'");q=await call('list',{stage:'INPUT'});ok(q.total===1&&q.rows[0].id===id(19));ok((await call('list',{stage:'DRAFT'})).total===0);
 ok((await db.query('SELECT count(*) n FROM eva_assisted_closing_events')).rows[0].n===decisions+1);
 for(const role of ['anon','authenticated','service_role'])ok(!(await db.query("SELECT has_function_privilege($1,'eva_document_review_display_rows(text)','EXECUTE') v",[role])).rows[0].v);
+// Submitted revisions remain actionable even when an earlier version is published.
+await db.exec(fs.readFileSync(__dirname+'/../src/database/migrations/20261383_eva_review_actionable_publication.sql','utf8'));
+q=await call('list',{stage:'APPROVAL'},'manager','mgr');ok(q.total===1&&q.summary.approval===1&&q.rows[0].id===id(18));ok(q.rows[0].stage==='APPROVAL');
+ok(!(await call('list',{stage:'REVISION'})).rows.some(r=>r.id===id(18)));
+ok((await call('status',{closingId:id(18)},'manager','mgr')).row.stage==='APPROVAL');
+ok(!(await call('list',{stage:'ALL'})).rows.some(r=>r.id===id(15)));
+ok((await db.query('SELECT count(*) n FROM eva_assisted_closing_events')).rows[0].n===decisions+1);
+for(const role of ['anon','authenticated','service_role'])ok(!(await db.query("SELECT has_function_privilege($1,'eva_document_review_display_rows(text)','EXECUTE') v",[role])).rows[0].v);
 console.log('Document review queue SQL:',checks,'checks passed');
 }finally{await db.close()}})().catch(e=>{console.error(e);process.exitCode=1});
 

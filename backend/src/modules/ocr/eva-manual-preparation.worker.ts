@@ -36,20 +36,28 @@ export class EvaManualPreparationWorker implements OnModuleInit,OnModuleDestroy{
   if(this.stopped||this.busy||!this.queue.enabled()||!scheduledWorkEnabled('EVA'))return;this.busy=true;
   try{
    const claim=await this.rpc('claim');if(!claim)return;this.poller.activity();
+   let job:any,t:TenantContext|undefined;
    let writing=false,done=false,heartbeat:ReturnType<typeof setTimeout>|undefined;
    const keepAlive=()=>{if(done||this.stopped)return;heartbeat=setTimeout(async()=>{try{await this.rpc('heartbeat',claim.id,claim.token);}catch{this.log.warn('EVA_MANUAL_LEASE_UNCONFIRMED');}finally{keepAlive();}},30000);heartbeat.unref();};keepAlive();
    try{
-    const context=await this.rpc('context',claim.id,claim.token),job=context?.job,actor=context?.delegate;
+    const context=await this.rpc('context',claim.id,claim.token),actor=context?.delegate;job=context?.job;
     if(job?.id!==claim.id||!job.organizationId||!job.consumerUnitId||!job.customerId||!job.executionId||!['UNIT','CUSTOMER'].includes(job.scopeKind)||!actor?.userId||!actor.roleId||!Array.isArray(actor.permissions))throw Error('MANUAL_PREPARATION_CONTEXT_INVALID');
-    const t:TenantContext={...actor,scope:'organization',organizationId:job.organizationId,email:''};
+    const requester:TenantContext={...actor,scope:'organization',organizationId:job.organizationId,email:''};t=requester;
     // Set the uncertainty boundary before invoking any service capable of draft writes.
     const began=await this.rpc('begin',claim.id,claim.token);
     if(began?.deferred){await this.rpc('defer',claim.id,claim.token);return;}
     if(began?.accepted!==true)throw Error('MANUAL_PREPARATION_BEGIN_UNCONFIRMED');writing=true;
-    const result=await observeEvaStage('MANUAL_PREPARATION',()=>this.closing.prepare({consumerUnitId:job.consumerUnitId,month:job.month,scopeKind:job.scopeKind,requestId:job.executionId},t));
+    const result=await observeEvaStage('MANUAL_PREPARATION',()=>this.closing.prepare({consumerUnitId:job.consumerUnitId,month:job.month,scopeKind:job.scopeKind,requestId:job.executionId},requester));
     if(!result?.row?.id||result.row.organization_id!==job.organizationId||result.row.customer_id!==job.customerId||result.row.month!==job.month||!result.row.report?.unitIds?.includes(job.consumerUnitId))throw Error('MANUAL_PREPARATION_RESULT_INVALID');
     await this.rpc('finish',claim.id,claim.token,{state:'SUCCEEDED',closingId:result.row.id});
    }catch(error){
+    // A lost response is not a lost report. Read only the exact execution's
+    // durable result; the protected finish RPC still checks the live lease.
+    if(writing&&job&&t){try{
+     const history=await this.closing.history({consumerUnitId:job.consumerUnitId,month:job.month,scopeKind:job.scopeKind},t);
+     const proven=history.rows?.find((r:any)=>r.id===job.executionId&&r.organization_id===job.organizationId&&r.customer_id===job.customerId&&r.month===job.month&&r.report?.unitIds?.includes(job.consumerUnitId)&&(r.report?.scope?.kind??'CUSTOMER')===job.scopeKind&&['READY_FOR_REVIEW','INCOMPLETE','APPROVED','REJECTED'].includes(r.state));
+     if(proven){await this.rpc('finish',claim.id,claim.token,{state:'SUCCEEDED',closingId:proven.id});return;}
+    }catch{/* An absent, denied or uncertain receipt must remain uncertain. */}}
     try{await this.rpc('finish',claim.id,claim.token,{state:writing?'UNKNOWN':'FAILED',code:writing?preparationDiagnostic(error):'PREPARATION_ACCESS_OR_SOURCE_UNAVAILABLE'});}catch{this.log.warn('EVA_MANUAL_RESULT_UNCONFIRMED');}
    }finally{done=true;clearTimeout(heartbeat);}
   }finally{this.busy=false;}
