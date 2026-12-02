@@ -36,16 +36,16 @@ export class CalculationAutofillService{
  private enabled(){return this.config.get('CALCULATION_AUTOFILL_ENABLED')==='true';}
  private canWrite(t:TenantContext){return ocrDraftRole(t)&&ocrDraftPermission(t)&&t.permissions.includes(P.ENERGIA_OCR_PROCESS);}
  private async allowed(t:TenantContext,write=false){
-  if(!t?.userId||!t.organizationId||(t.scope as string)==='global'||(!['admin_org','gestor','operacional'].includes(t.role)&&t.accessMode!=='platform_operation')||![P.DOCUMENTS_VIEW,P.ORGANIZATION_CONTRACTS_VIEW].every(p=>t.permissions?.includes(p))||write&&!this.canWrite(t))throw new ForbiddenException('Prepara��o restrita ao backoffice autorizado da organiza��o.');
+  if(!t?.userId||!t.organizationId||(t.scope as string)==='global'||(!['admin_org','gestor','operacional'].includes(t.role)&&t.accessMode!=='platform_operation')||![P.DOCUMENTS_VIEW,P.ORGANIZATION_CONTRACTS_VIEW].every(p=>t.permissions?.includes(p))||write&&!this.canWrite(t))throw new ForbiddenException('Preparação restrita ao backoffice autorizado da organização.');
   await this.licenses.requireEntitlement(t.organizationId,'free_market_management');await this.licenses.requireEntitlement(t.organizationId,'document_management');
  }
- private query(q:Record<string,unknown>){if(!q||Object.keys(q).sort().join(',')!=='consumerUnitId,month'||!uuid(q.consumerUnitId)||typeof q.month!=='string'||!/^(20|21)\d{2}-(0[1-9]|1[0-2])$/.test(q.month))throw new BadRequestException('Selecione unidade e compet�ncia v�lidas.');return {unit:q.consumerUnitId as string,month:q.month};}
- private fail(r:any){if(!r?.error&&r?.data!==null&&r?.data!==undefined)return r.data;if(r?.error?.code==='42501')throw new ForbiddenException('Contexto ou acesso da prepara��o indispon�vel.');if(['23505','PT409','40001'].includes(r?.error?.code))throw new ConflictException('Fontes ou execu��o mudaram. Reconfira o hist�rico.');throw new ServiceUnavailableException('Resultado n�o confirmado. Consulte o hist�rico antes de repetir.');}
+ private query(q:Record<string,unknown>){if(!q||Object.keys(q).sort().join(',')!=='consumerUnitId,month'||!uuid(q.consumerUnitId)||typeof q.month!=='string'||!/^(20|21)\d{2}-(0[1-9]|1[0-2])$/.test(q.month))throw new BadRequestException('Selecione unidade e competência válidas.');return {unit:q.consumerUnitId as string,month:q.month};}
+ private fail(r:any){if(!r?.error&&r?.data!==null&&r?.data!==undefined)return r.data;if(r?.error?.code==='42501')throw new ForbiddenException('Contexto ou acesso da preparação indisponível.');if(['23505','PT409','40001'].includes(r?.error?.code))throw new ConflictException('Fontes ou execução mudaram. Reconfira o histórico.');throw new ServiceUnavailableException('Resultado não confirmado. Consulte o histórico antes de repetir.');}
  private async savedCommercial(scope:{unit:string;month:string},document:{id:string;file_hash:string},customer:string,t:TenantContext){
   const history=await this.rpc('history',scope,t,null,{page:0});
-  if(!Array.isArray(history?.rows))throw new ServiceUnavailableException('Hist�rico comercial indispon�vel.');
+  if(!Array.isArray(history?.rows))throw new ServiceUnavailableException('Histórico comercial indisponível.');
   const row=history.rows[0];if(!row)return null;
-  if(row.organization_id!==t.organizationId||row.customer_id!==customer||row.consumer_unit_id!==scope.unit||row.month!==scope.month)throw new ConflictException('Hist�rico fora do escopo da prepara��o.');
+  if(row.organization_id!==t.organizationId||row.customer_id!==customer||row.consumer_unit_id!==scope.unit||row.month!==scope.month)throw new ConflictException('Histórico fora do escopo da preparação.');
   if(!['PREPARED','PARTIAL','RUNNING','UNKNOWN'].includes(row.state)||row.document_id!==document.id||row.source_hash!==document.file_hash||!row.plan?.manualOverrides||!Object.keys(row.plan.manualOverrides).length)return null;
   return {values:this.manual(row.plan.manualOverrides),author:row.plan.manualAuthor||row.actor_id};
  }
@@ -56,17 +56,17 @@ export class CalculationAutofillService{
   const customer=this.fail(await db.from('customers').select('id,status').eq('id',u.customer_id).eq('organization_id',t.organizationId).is('deleted_at',null).maybeSingle());
   if(u.status!=='ACTIVE'||customer.status!=='ACTIVE')throw new ConflictException('Unidade ou cliente inativo.');
   const docs=await db.from('eva_operational_invoices').select('id,file_hash,file_verified,reference_month').eq('organization_id',t.organizationId).eq('customer_id',u.customer_id).eq('consumer_unit_id',unit).eq('document_type','INVOICE_DISTRIBUTOR').gte('reference_month',period.start).lte('reference_month',period.end).order('id').limit(101);
-  if(docs.error||!Array.isArray(docs.data)||docs.data.length>100)throw new ServiceUnavailableException('N�o foi poss�vel conferir as faturas completas.');
-  if(docs.data.length!==1||!docs.data[0].file_verified||!/^[a-f0-9]{64}$/.test(docs.data[0].file_hash??''))return {available:false as const,unit,month,observation:docs.data.length>1?'H� mais de uma fatura nesta unidade e compet�ncia; conferir o v�nculo correto.':'� necess�ria uma fatura verificada nesta unidade e compet�ncia.'};
-  const libraries:any[]=[];for(let offset=0;offset<10000;offset+=200){const r=await db.from('tariff_library_versions').select('*').eq('organization_id',t.organizationId).order('id').range(offset,offset+199);if(r.error||!Array.isArray(r.data))throw new ServiceUnavailableException('Biblioteca indispon�vel.');libraries.push(...r.data);if(r.data.length<200)break;if(offset===9800)throw new ServiceUnavailableException('Biblioteca extensa; nenhuma sele��o parcial.');}
+  if(docs.error||!Array.isArray(docs.data)||docs.data.length>100)throw new ServiceUnavailableException('Não foi possível conferir as faturas completas.');
+  if(docs.data.length!==1||!docs.data[0].file_verified||!/^[a-f0-9]{64}$/.test(docs.data[0].file_hash??''))return {available:false as const,unit,month,observation:docs.data.length>1?'Há mais de uma fatura nesta unidade e competência; conferir o vínculo correto.':'É necessária uma fatura verificada nesta unidade e competência.'};
+  const libraries:any[]=[];for(let offset=0;offset<10000;offset+=200){const r=await db.from('tariff_library_versions').select('*').eq('organization_id',t.organizationId).order('id').range(offset,offset+199);if(r.error||!Array.isArray(r.data))throw new ServiceUnavailableException('Biblioteca indisponível.');libraries.push(...r.data);if(r.data.length<200)break;if(offset===9800)throw new ServiceUnavailableException('Biblioteca extensa; nenhuma seleção parcial.');}
   let c:any=await this.resolution.preparationSnapshot(docs.data[0].id,t);
-  if(c.unit.id!==unit||c.unit.organization_id!==t.organizationId||c.unit.customer_id!==u.customer_id||c.month!==month||c.document.file_hash!==docs.data[0].file_hash||autofillHash(c.unit)!==autofillHash(u))throw new ConflictException('O v�nculo ou arquivo mudou durante a consulta.');
+  if(c.unit.id!==unit||c.unit.organization_id!==t.organizationId||c.unit.customer_id!==u.customer_id||c.month!==month||c.document.file_hash!==docs.data[0].file_hash||autofillHash(c.unit)!==autofillHash(u))throw new ConflictException('O vínculo ou arquivo mudou durante a consulta.');
   const historical=await db.from('monthly_energy_settlements').select('id,organization_id,customer_id,consumer_unit_id,month,status,validation_status,approved_at,published_at,version_number,financial_format,financial_hash').eq('organization_id',t.organizationId).eq('customer_id',u.customer_id).eq('consumer_unit_id',unit).eq('financial_format','financial-settlement-1.0').in('status',['APPROVED','PUBLISHED']).eq('validation_status','VALIDATED').not('approved_at','is',null).lt('month',period.start).order('month',{ascending:false}).order('version_number',{ascending:false}).limit(101);
-  if(historical.error||!Array.isArray(historical.data)||historical.data.length>100)throw new ServiceUnavailableException('Hist�rico anterior indispon�vel; nenhuma refer�ncia parcial.');
+  if(historical.error||!Array.isArray(historical.data)||historical.data.length>100)throw new ServiceUnavailableException('Histórico anterior indisponível; nenhuma referência parcial.');
   const units=await db.from('consumer_units').select('id,status').eq('organization_id',t.organizationId).eq('customer_id',u.customer_id).limit(101);
-  if(units.error||!Array.isArray(units.data)||units.data.length>100)throw new ServiceUnavailableException('Unidades indispon�veis para conferir rateio.');
+  if(units.error||!Array.isArray(units.data)||units.data.length>100)throw new ServiceUnavailableException('Unidades indisponíveis para conferir rateio.');
   let prior=null;
-  if(historical.data.length){const top=historical.data[0];if(historical.data.some((r:any)=>r.id!==top.id&&r.month===top.month&&r.version_number===top.version_number))throw new ConflictException('Fechamento anterior amb�guo.');const row=await db.from('monthly_energy_settlements').select('*').eq('organization_id',t.organizationId).eq('customer_id',u.customer_id).eq('consumer_unit_id',unit).eq('id',top.id).maybeSingle();if(row.error||!row.data||row.data.financial_hash!==top.financial_hash)throw new ConflictException('Fechamento anterior mudou durante a consulta.');prior=previousCalculationReference([row.data],u,month);if(!prior)throw new ServiceUnavailableException('Integridade do fechamento anterior requer confer�ncia.');}
+  if(historical.data.length){const top=historical.data[0];if(historical.data.some((r:any)=>r.id!==top.id&&r.month===top.month&&r.version_number===top.version_number))throw new ConflictException('Fechamento anterior ambíguo.');const row=await db.from('monthly_energy_settlements').select('*').eq('organization_id',t.organizationId).eq('customer_id',u.customer_id).eq('consumer_unit_id',unit).eq('id',top.id).maybeSingle();if(row.error||!row.data||row.data.financial_hash!==top.financial_hash)throw new ConflictException('Fechamento anterior mudou durante a consulta.');prior=previousCalculationReference([row.data],u,month);if(!prior)throw new ServiceUnavailableException('Integridade do fechamento anterior requer conferência.');}
   c=withInvoiceDemand(c);
   c.reference=prior;c.customerUnits=units.data;
   let restored:any=null;
@@ -80,7 +80,7 @@ export class CalculationAutofillService{
    else {
    const months=[...new Set<string>(historical.data.map((r:any)=>String(r.month).slice(0,7)))].filter(m=>Number(month.slice(0,4))*12+Number(month.slice(5))-Number(m.slice(0,4))*12-Number(m.slice(5))<=6);
    const history:any[]=[];
-   for(const m of months){const candidates=historical.data.filter((r:any)=>String(r.month).slice(0,7)===m),top=candidates[0];if(candidates.filter((r:any)=>r.version_number===top.version_number).length!==1)continue;const r=await db.from('monthly_energy_settlements').select('*').eq('organization_id',t.organizationId).eq('customer_id',u.customer_id).eq('consumer_unit_id',unit).eq('id',top.id).maybeSingle();if(r.error||!r.data||r.data.financial_hash!==top.financial_hash)throw new ConflictException('Hist�rico CCEE mudou durante a prepara��o.');history.push(r.data);}
+   for(const m of months){const candidates=historical.data.filter((r:any)=>String(r.month).slice(0,7)===m),top=candidates[0];if(candidates.filter((r:any)=>r.version_number===top.version_number).length!==1)continue;const r=await db.from('monthly_energy_settlements').select('*').eq('organization_id',t.organizationId).eq('customer_id',u.customer_id).eq('consumer_unit_id',unit).eq('id',top.id).maybeSingle();if(r.error||!r.data||r.data.financial_hash!==top.financial_hash)throw new ConflictException('Histórico CCEE mudou durante a preparação.');history.push(r.data);}
    const previous=Array.from({length:6},(_,i)=>{const n=Number(month.slice(0,4))*12+Number(month.slice(5))-i-2;return String(Math.floor(n/12))+'-'+String(n%12+1).padStart(2,'0');});
    const closingHistory=await commercialClosingHistory(db,t,unit,u.customer_id,previous,contractClosingDraftEnabled()?(documentedSettlementEnabled()?'DOCUMENTED':'CONTRACT'):'BASE');
    history.push(...closingHistory);
@@ -99,14 +99,14 @@ export class CalculationAutofillService{
    const contracts=(c.captured.contracts??[]).filter((r:any)=>r.organization_id===t.organizationId&&r.customer_id===u.customer_id&&r.consumer_unit_id===unit&&r.contract_type==='ENERGY_PURCHASE'&&['ACTIVE','APPROVED'].includes(r.status)&&String(r.start_date).slice(0,10)<=period.start&&String(r.end_date).slice(0,10)>=period.end);
    if(contracts.length===1){
     const h=this.fail(await db.rpc('contract_index_memory_action',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_platform:t.accessMode==='platform_operation',p_contract:contracts[0].id,p_action:'history',p_id:null,p_body:{}}));
-    if(!Array.isArray(h.rows)||autofillHash(h.contract)!==autofillHash(contracts[0])||h.rows.some((m:any)=>m.organization_id!==t.organizationId||m.contract_id!==contracts[0].id||m.customer_id!==u.customer_id||m.consumer_unit_id!==unit))throw new ConflictException('As fontes da mem�ria contratual mudaram. Reconfira a compet�ncia.');
+    if(!Array.isArray(h.rows)||autofillHash(h.contract)!==autofillHash(contracts[0])||h.rows.some((m:any)=>m.organization_id!==t.organizationId||m.contract_id!==contracts[0].id||m.customer_id!==u.customer_id||m.consumer_unit_id!==unit))throw new ConflictException('As fontes da memória contratual mudaram. Reconfira a competência.');
     c.indexMemories=h.rows;
    }
    c.contractDraft=contractClosingDraft(c,c.indexMemories);
   }
   if(documentedSettlementEnabled()){
    const r=await db.from('documents').select('id,file_hash,original_filename,reference_month,file_verified').eq('organization_id',t.organizationId).eq('customer_id',u.customer_id).eq('consumer_unit_id',unit).eq('document_type','INVOICE_SUPPLIER').gte('reference_month',period.start).lte('reference_month',period.end).order('id',{ascending:true}).limit(101);
-   if(r.error||!Array.isArray(r.data)||r.data.length>100)throw new ServiceUnavailableException('Notas da compet�ncia indispon�veis.');
+   if(r.error||!Array.isArray(r.data)||r.data.length>100)throw new ServiceUnavailableException('Notas da competência indisponíveis.');
    c.documentedSupplierOptions={enabled:true,documents:r.data.filter((d:any)=>d.file_verified&&/^[a-f0-9]{64}$/.test(d.file_hash??'')),cost:c.cost?{id:c.cost.id,revision:c.cost.revision,hash:settlementHash(c.cost.costs),items:c.cost.costs.items}:null};
    c.documentedSupplierOptions.proposals=[];c.documentedSupplierOptions.excluded=[];
    if(this.sourcePreparation){
@@ -118,8 +118,8 @@ export class CalculationAutofillService{
    }
    const v=c.manualOverrides.supplierSettlement;
    if(v){
-    if(!c.documentedSupplierOptions.documents.some((d:any)=>d.id===v.documentId&&d.file_hash===v.fileHash))throw new ConflictException('O documento selecionado n�o � uma nota dispon�vel nesta compet�ncia.');
-    if(!this.sourcePreparation)throw new ServiceUnavailableException('Verifica��o documental indispon�vel.');
+    if(!c.documentedSupplierOptions.documents.some((d:any)=>d.id===v.documentId&&d.file_hash===v.fileHash))throw new ConflictException('O documento selecionado não é uma nota disponível nesta competência.');
+    if(!this.sourcePreparation)throw new ServiceUnavailableException('Verificação documental indisponível.');
     try{c.documentedSupplierInvoice=await this.sourcePreparation.verifiedSupplierInvoice(c,v.documentId,v.fileHash);}catch{c.documentedSupplierInvoice=null;}
     const regular=regularSupplierReference(c.contractDraft,v.regularInvoice);
     c.contractDraft=documentedSupplierSettlement(c,regular);
@@ -134,20 +134,20 @@ export class CalculationAutofillService{
  }
  private output(c:Awaited<ReturnType<CalculationAutofillService['context']>>,t:TenantContext){if(!c.available)return {enabled:true,available:false,percent:0,canPrepare:false,observations:[c.observation],unitId:c.unit,month:c.month};return {enabled:true,available:true,unitId:c.unit,customerId:c.c.unit.customer_id,month:c.month,documentId:c.documentId,sourceHash:c.sourceHash,basis:c.basis,token:c.token,canPrepare:this.canWrite(t),...c.plan};}
  async assertOfficialFlagReferences(report:any,t:TenantContext){
-  if(!this.officialFlags)return;if(report?.organizationId!==t.organizationId||!Array.isArray(report.units))throw new ConflictException('Refer�ncia oficial fora da organiza��o.');
+  if(!this.officialFlags)return;if(report?.organizationId!==t.organizationId||!Array.isArray(report.units))throw new ConflictException('Referência oficial fora da organização.');
   const current=await this.officialFlags.reference(t.organizationId,report.month);
-  for(const unit of report.units)if(!unit.sources?.officialFlagParameterOverride&&autofillHash(unit.sources?.officialTariffFlag??null)!==autofillHash(current))throw new ConflictException('A refer�ncia mensal da ANEEL mudou. Reconfira a proposta antes de aprovar.');
+  for(const unit of report.units)if(!unit.sources?.officialFlagParameterOverride&&autofillHash(unit.sources?.officialTariffFlag??null)!==autofillHash(current))throw new ConflictException('A referência mensal da ANEEL mudou. Reconfira a proposta antes de aprovar.');
  }
- async closingSnapshot(q:Record<string,unknown>,t:TenantContext){await this.allowed(t);if(!this.enabled())throw new ServiceUnavailableException('Prepara��o autom�tica indispon�vel.');return this.context(q,t);}
+ async closingSnapshot(q:Record<string,unknown>,t:TenantContext){await this.allowed(t);if(!this.enabled())throw new ServiceUnavailableException('Preparação automática indisponível.');return this.context(q,t);}
  async inspect(q:Record<string,unknown>,t:TenantContext){if(!this.enabled())return {enabled:false};await this.allowed(t);this.query(q);return this.output(await this.context(q,t),t);}
  private async rpc(action:string,q:{unit:string;month:string},t:TenantContext,run:string|null,body:any){return this.fail(await this.db.getClient().rpc('calculation_autofill_action',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_platform:t.accessMode==='platform_operation',p_action:action,p_unit:q.unit,p_month:q.month,p_run:run,p_body:body}));}
- private manual(value:unknown){try{const parsed=commercialProposal(value);if(parsed.cceeEstimate&&!cceeEstimateEnabled())throw Error('Estimativa CCEE ainda desligada.');if(parsed.supplierSettlement&&!documentedSettlementEnabled())throw Error('Concilia��o documentada ainda desligada.');return parsed;}catch(e){throw new BadRequestException(e instanceof Error?e.message:'Valores comerciais inv�lidos.');}}
- async preview(body:any,t:TenantContext){await this.allowed(t,true);if(!this.enabled())throw new ServiceUnavailableException('Preenchimento autom�tico desligado.');if(!body||Object.keys(body).sort().join(',')!=='consumerUnitId,manual,month')throw new BadRequestException('Proposta inv�lida.');const q={consumerUnitId:body.consumerUnitId,month:body.month};this.query(q);return this.output(await this.context(q,t,this.manual(body.manual)),t);}
- async history(q:Record<string,unknown>,t:TenantContext){await this.allowed(t);if(!this.enabled())return {enabled:false};const {page='0',...scope}=q;if(typeof page!=='string'||!/^\d{1,3}$/.test(page))throw new BadRequestException('P�gina inv�lida.');return this.rpc('history',this.query(scope),t,null,{page:Number(page)});}
+ private manual(value:unknown){try{const parsed=commercialProposal(value);if(parsed.cceeEstimate&&!cceeEstimateEnabled())throw Error('Estimativa CCEE ainda desligada.');if(parsed.supplierSettlement&&!documentedSettlementEnabled())throw Error('Conciliação documentada ainda desligada.');return parsed;}catch(e){throw new BadRequestException(e instanceof Error?e.message:'Valores comerciais inválidos.');}}
+ async preview(body:any,t:TenantContext){await this.allowed(t,true);if(!this.enabled())throw new ServiceUnavailableException('Preenchimento automático desligado.');if(!body||Object.keys(body).sort().join(',')!=='consumerUnitId,manual,month')throw new BadRequestException('Proposta inválida.');const q={consumerUnitId:body.consumerUnitId,month:body.month};this.query(q);return this.output(await this.context(q,t,this.manual(body.manual)),t);}
+ async history(q:Record<string,unknown>,t:TenantContext){await this.allowed(t);if(!this.enabled())return {enabled:false};const {page='0',...scope}=q;if(typeof page!=='string'||!/^\d{1,3}$/.test(page))throw new BadRequestException('Página inválida.');return this.rpc('history',this.query(scope),t,null,{page:Number(page)});}
  async reconcile(body:any,t:TenantContext){
   await this.allowed(t,true);
-  if(!this.enabled()||t.role!=='admin_org'&&t.accessMode!=='platform_operation')throw new ForbiddenException('Reconcilia��o restrita ao administrador autorizado.');
-  if(!body||Object.keys(body).sort().join(',')!=='acknowledge,basis,consumerUnitId,month,note,runId,sourceHash,token'||body.acknowledge!==true||!uuid(body.runId)||typeof body.note!=='string'||body.note.trim().length<30||body.note.length>1000||['basis','sourceHash','token'].some(k=>typeof body[k]!=='string'||!/^[a-f0-9]{64}$/.test(body[k])))throw new BadRequestException('Confira a execu��o, as fontes e a justificativa da interrup��o.');
+  if(!this.enabled()||t.role!=='admin_org'&&t.accessMode!=='platform_operation')throw new ForbiddenException('Reconciliação restrita ao administrador autorizado.');
+  if(!body||Object.keys(body).sort().join(',')!=='acknowledge,basis,consumerUnitId,month,note,runId,sourceHash,token'||body.acknowledge!==true||!uuid(body.runId)||typeof body.note!=='string'||body.note.trim().length<30||body.note.length>1000||['basis','sourceHash','token'].some(k=>typeof body[k]!=='string'||!/^[a-f0-9]{64}$/.test(body[k])))throw new BadRequestException('Confira a execução, as fontes e a justificativa da interrupção.');
   const q={consumerUnitId:body.consumerUnitId,month:body.month},scope=this.query(q);
   // Read-only source inspection. No OCR, draft write or financial decision occurs here.
   const current=await this.context(q,t);
@@ -155,8 +155,8 @@ export class CalculationAutofillService{
   return this.fail(await this.db.getClient().rpc('calculation_autofill_reconcile',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_platform:t.accessMode==='platform_operation',p_unit:scope.unit,p_month:scope.month,p_run:body.runId,p_body:{basis:body.basis,currentBasis:current.basis,sourceHash:body.sourceHash,note:body.note.trim()}}));
  }
  async prepare(body:any,t:TenantContext){
-  await this.allowed(t,true);if(!this.enabled())throw new ServiceUnavailableException('Preenchimento autom�tico desligado.');
-  if(!body||!['consumerUnitId,month,requestId,token','consumerUnitId,manual,month,requestId,token'].includes(Object.keys(body).sort().join(','))||!uuid(body.requestId)||typeof body.token!=='string'||!/^[a-f0-9]{64}$/.test(body.token))throw new BadRequestException('Prepara��o inv�lida.');
+  await this.allowed(t,true);if(!this.enabled())throw new ServiceUnavailableException('Preenchimento automático desligado.');
+  if(!body||!['consumerUnitId,month,requestId,token','consumerUnitId,manual,month,requestId,token'].includes(Object.keys(body).sort().join(','))||!uuid(body.requestId)||typeof body.token!=='string'||!/^[a-f0-9]{64}$/.test(body.token))throw new BadRequestException('Preparação inválida.');
   const manual=body.manual===undefined?undefined:this.manual(body.manual);
   const q={consumerUnitId:body.consumerUnitId,month:body.month},scope=this.query(q),c=await this.context(q,t,manual);
   if(!c.available||c.token!==body.token)throw new ConflictException('Atualize as fontes antes de preparar.');
@@ -176,7 +176,7 @@ export class CalculationAutofillService{
     if(!c.c.input){
      const measurements={...c.c.measurements};const demand=c.plan.fields.find(f=>f.key==='demandSingle');
      if(demand?.state==='FILLED'&&typeof demand.value==='string')measurements.demandSingle=demand.value;
-     writesStarted=true;const saved=await this.inputs.create({consumerUnitId:scope.unit,month:scope.month,measurements,billedDemand:c.c.billed,sourceReference:'EVA � '+c.documentId+' � '+c.sourceHash,notes:'Preenchimento autom�tico proposto; sem confirma��o humana ou valida��o financeira.',correctionReason:'Proposta inicial a partir da evid�ncia da compet�ncia.'},t);
+     writesStarted=true;const saved=await this.inputs.create({consumerUnitId:scope.unit,month:scope.month,measurements,billedDemand:c.c.billed,sourceReference:'EVA · '+c.documentId+' · '+c.sourceHash,notes:'Preenchimento automático proposto; sem confirmação humana ou validação financeira.',correctionReason:'Proposta inicial a partir da evidência da competência.'},t);
      receipts.push({label:'Dados mensais preenchidos em rascunho',state:'SAVED_DRAFT',id:saved.id});
     }
     const current=await this.context(q,t,manual);preflight={...preflight,stage:'BEFORE_DRAFTS',currentBasis:current.available?current.basis:null,currentToken:current.available?current.token:null};if(!current.available||current.basis!==c.basis)throw new ConflictException('Sources changed');
@@ -184,32 +184,32 @@ export class CalculationAutofillService{
    }
    if(this.costs&&supplierInvoiceCostDraft(c.c)){
     const latest=await this.context(q,t,manual);
-    if(!latest.available)throw new ConflictException('Fontes da NF indispon�veis.');
+    if(!latest.available)throw new ConflictException('Fontes da NF indisponíveis.');
     const candidate=supplierInvoiceCostDraft(latest.c);
-    if(candidate){writesStarted=true;const old=latest.c.cost;const saved=old?.status==='DRAFT'?await this.costs.update(old.id,{...candidate,revision:old.revision},t):await this.costs.create(candidate,t);receipts.push({label:'NF do fornecedor preenchida em custos mensais para confer�ncia',state:'SAVED_DRAFT',id:saved.id});}
+    if(candidate){writesStarted=true;const old=latest.c.cost;const saved=old?.status==='DRAFT'?await this.costs.update(old.id,{...candidate,revision:old.revision},t):await this.costs.create(candidate,t);receipts.push({label:'NF do fornecedor preenchida em custos mensais para conferência',state:'SAVED_DRAFT',id:saved.id});}
    }
    if(this.parameters&&c.c.libraryRecord&&(c.c.ready||c.c.proposalReady)){
     const lib=c.c.libraryRecord;
     for(const item of lib.profile.items){
      const existing=c.c.captured.parameters.filter((p:any)=>p.scenario==='ACR'&&p.kind==='TARIFF'&&p.component_code===item.component&&p.time_band===item.band&&p.status!=='RETIRED'&&String(p.start_date).slice(0,10)<=scope.month+'-31'&&String(p.end_date).slice(0,10)>=scope.month+'-01');
      if(existing.length)continue;
-     writesStarted=true;const saved=await this.parameters.createPrepared(resolutionId(['autofill-acr-v2',t.organizationId,c.documentId,c.sourceHash,lib.id,item.component,item.band]),{consumerUnitId:scope.unit,kind:'TARIFF',componentCode:item.component,label:item.label,scenario:'ACR',timeBand:item.band,measure:item.measure,amount:item.value,treatment:'NET',embeddedTaxCodes:[],includedTaxes:'',baseRule:'',direction:'DEBIT',source:'Biblioteca '+lib.id+' v'+lib.version+' � '+lib.profile.source,notes:'Proposta EVA a conferir: tarifa-base da biblioteca; incid�ncia e bases tribut�rias exigem confer�ncia espec�fica. N�o � aprova��o.',startDate:c.c.period.start,endDate:c.c.period.end},t.organizationId,t.userId);receipts.push({label:'ACR � '+item.label+' em rascunho para confer�ncia',state:'SAVED_DRAFT',id:saved.id});
+     writesStarted=true;const saved=await this.parameters.createPrepared(resolutionId(['autofill-acr-v2',t.organizationId,c.documentId,c.sourceHash,lib.id,item.component,item.band]),{consumerUnitId:scope.unit,kind:'TARIFF',componentCode:item.component,label:item.label,scenario:'ACR',timeBand:item.band,measure:item.measure,amount:item.value,treatment:'NET',embeddedTaxCodes:[],includedTaxes:'',baseRule:'',direction:'DEBIT',source:'Biblioteca '+lib.id+' v'+lib.version+' · '+lib.profile.source,notes:'Proposta EVA a conferir: tarifa-base da biblioteca; incidência e bases tributárias exigem conferência específica. Não é aprovação.',startDate:c.c.period.start,endDate:c.c.period.end},t.organizationId,t.userId);receipts.push({label:'ACR · '+item.label+' em rascunho para conferência',state:'SAVED_DRAFT',id:saved.id});
     }
    }
    const after=await this.context(q,t,manual);
-   if(!after.available||after.basis!==c.basis){status='PARTIAL';receipts.push({label:'Fonte alterada durante a prepara��o; revis�o necess�ria',state:'VERIFY_REQUIRED'});}
+   if(!after.available||after.basis!==c.basis){status='PARTIAL';receipts.push({label:'Fonte alterada durante a preparação; revisão necessária',state:'VERIFY_REQUIRED'});}
    else status=(after.c.ready||after.c.proposalReady)&&after.plan.readyForValidation&&!receipts.some((r:any)=>r.state==='VERIFY_REQUIRED')?'PREPARED':'PARTIAL';
    const run=await this.rpc('finish',scope,t,reserved.run.id,{status,receipts});
    return {run,current:this.output(after,t),canPublish:false};
   }catch(e){
    if(!writesStarted){
-    const receipt={label:'Interrup��o antes da primeira grava��o; fontes devem ser reconferidas',state:'VERIFY_REQUIRED',kind:'PREFLIGHT_INTERRUPTED',reason:e instanceof ConflictException?'SOURCE_CHANGED':'READ_NOT_CONFIRMED',evidence:preflight};
-    try{await this.rpc('finish',scope,t,reserved.run.id,{status:'PARTIAL',receipts:[...receipts,receipt]});}catch{throw new ServiceUnavailableException('N�o foi poss�vel confirmar o registro da interrup��o; consulte o hist�rico.');}
-    throw new ConflictException('Prepara��o interrompida antes de gravar dados. Atualize as fontes; a interrup��o ficou registrada no hist�rico.');
+    const receipt={label:'Interrupção antes da primeira gravação; fontes devem ser reconferidas',state:'VERIFY_REQUIRED',kind:'PREFLIGHT_INTERRUPTED',reason:e instanceof ConflictException?'SOURCE_CHANGED':'READ_NOT_CONFIRMED',evidence:preflight};
+    try{await this.rpc('finish',scope,t,reserved.run.id,{status:'PARTIAL',receipts:[...receipts,receipt]});}catch{throw new ServiceUnavailableException('Não foi possível confirmar o registro da interrupção; consulte o histórico.');}
+    throw new ConflictException('Preparação interrompida antes de gravar dados. Atualize as fontes; a interrupção ficou registrada no histórico.');
    }
    // Never repeat a side effect here. A failed finish leaves the durable RUNNING reservation visible.
-   try{await this.rpc('finish',scope,t,reserved.run.id,{status:'UNKNOWN',receipts:[...receipts,{label:'Etapa n�o confirmada; consultar hist�rico',state:'VERIFY_REQUIRED'}]});}catch{/* durable reservation retained */}
-   throw new ServiceUnavailableException('Prepara��o n�o confirmada. Consulte o hist�rico; n�o ser� repetida automaticamente.');
+   try{await this.rpc('finish',scope,t,reserved.run.id,{status:'UNKNOWN',receipts:[...receipts,{label:'Etapa não confirmada; consultar histórico',state:'VERIFY_REQUIRED'}]});}catch{/* durable reservation retained */}
+   throw new ServiceUnavailableException('Preparação não confirmada. Consulte o histórico; não será repetida automaticamente.');
   }
  }
 }
