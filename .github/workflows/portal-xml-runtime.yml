@@ -4,6 +4,9 @@ on:
     paths:
       - 'backend/src/database/migrations/20261307_portal_xml_conflict_runtime_compatibility.sql'
       - 'backend/test/database/portal-xml-runtime.test.cjs'
+      - 'backend/src/database/migrations/20261385*.sql'
+      - 'backend/src/database/migrations/20261386*.sql'
+      - 'backend/test/database/portal-estimate-runtime.test.cjs'
       - '.github/workflows/portal-xml-runtime.yml'
 permissions:
   contents: read
@@ -17,7 +20,7 @@ jobs:
           node-version: 22
       - run: npm ci
         working-directory: backend
-      - run: node test/database/portal-xml-runtime.test.cjs
+      - run: node test/database/portal-xml-runtime.test.cjs && node test/database/portal-estimate-runtime.test.cjs
         working-directory: backend
       - run: node test/database/portal-acl-runtime.test.cjs && node test/portal-customer-access.cjs
         working-directory: backend
