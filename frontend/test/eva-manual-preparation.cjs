@@ -33,6 +33,13 @@ const posts=()=>requests.filter(r=>r.options.method==='POST');
  accepting=false;await render('drain');assert(button('Reconferir fontes pela EVA').disabled);assert(document.body.textContent.includes('Novas solicitações estão pausadas'));accepting=true;
  job={...makeJob(id(700)) ,customerId:'foreign'};await render('foreign');assert(document.body.textContent.includes('fora da seleção'));assert(!document.body.textContent.includes(id(700)));
  job=null;historyCanPrepare=false;await render('stale-before-confirmation');assert(document.querySelector('[data-testid="financial-questions"]'));historyCanPrepare=true;await act(async()=>button('Continuar após confirmação').click());assert(job&&job.state==='QUEUED');assert.equal(posts().length,3,'Continuation refreshes current permission and persists the backend protocol');
+ // Pending work blocks writes, not read-only access to the consolidated protocol.
+ job=makeJob(id(710));context={...context,currentOrganization:{id:'org',role:'admin_org'}};await render('scope-read');
+ let scope=document.querySelector('select');assert(scope&&!scope.disabled,'A pending unit job must not lock scope inspection');
+ const beforeScopePosts=posts().length;job={...makeJob(id(711),'UNKNOWN'),scopeKind:'CUSTOMER'};
+ await act(async()=>{scope.value='CUSTOMER';scope.dispatchEvent(new Event('change',{bubbles:true}));});
+ assert(document.body.textContent.includes(id(711)));assert(button('Reconferir e retomar o protocolo'),'The existing admin recovery must be reachable');assert.equal(posts().length,beforeScopePosts,'Changing scope consults only; it never creates a preparation');
+ assert(button('Reconferir fontes pela EVA').disabled,'An uncertain consolidated result still blocks another write');
  assert(requests.filter(r=>r.options.method==='POST').every(r=>r.url.endsWith('/preparation-requests')),'No approval, publication, OCR or upload is invoked');
  console.log('PASS manual async UI: queued intent, reopening, completion, lost acknowledgement, denial, administrator-only reconciliation, draining and scope validation.');
 }finally{await act(async()=>root.unmount());dom.window.close();}})().catch(e=>{console.error(e);process.exitCode=1});

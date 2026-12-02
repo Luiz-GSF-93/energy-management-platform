@@ -97,6 +97,25 @@ await db.query("INSERT INTO documents VALUES('invoice2','org','customer',$1,'INV
 await db.exec("UPDATE documents SET file_verified=true WHERE id='invoice2'");q=await call('list',{stage:'INPUT'});ok(q.total===1&&q.rows[0].id===id(19));ok((await call('list',{stage:'DRAFT'})).total===0);
 ok((await db.query('SELECT count(*) n FROM eva_assisted_closing_events')).rows[0].n===decisions+1);
 for(const role of ['anon','authenticated','service_role'])ok(!(await db.query("SELECT has_function_privilege($1,'eva_document_review_display_rows(text)','EXECUTE') v",[role])).rows[0].v);
+// Submitted revisions remain actionable even when an earlier version is published.
+await db.exec(fs.readFileSync(__dirname+'/../src/database/migrations/20261383_eva_review_actionable_publication.sql','utf8'));
+q=await call('list',{stage:'APPROVAL'},'manager','mgr');ok(q.total===1&&q.summary.approval===1&&q.rows[0].id===id(18));ok(q.rows[0].stage==='APPROVAL');
+ok(!(await call('list',{stage:'REVISION'})).rows.some(r=>r.id===id(18)));
+ok((await call('status',{closingId:id(18)},'manager','mgr')).row.stage==='APPROVAL');
+ok(!(await call('list',{stage:'ALL'})).rows.some(r=>r.id===id(15)));
+ok((await db.query('SELECT count(*) n FROM eva_assisted_closing_events')).rows[0].n===decisions+1);
+for(const role of ['anon','authenticated','service_role'])ok(!(await db.query("SELECT has_function_privilege($1,'eva_document_review_display_rows(text)','EXECUTE') v",[role])).rows[0].v);
+// A new unapproved copy of the exact currently published snapshot is historical.
+await closing(30,id(1),20);await db.query("UPDATE eva_assisted_closing_versions SET month='2026-03' WHERE id=$1",[id(30)]);
+await db.query("INSERT INTO eva_assisted_closing_events(organization_id,closing_id,sequence,state) VALUES('org',$1,2,'APPROVED')",[id(30)]);
+await db.query("INSERT INTO eva_closing_publications(id,organization_id,closing_id,customer_id,source_hash) VALUES($1,'org',$2,'customer',$3)",[id(130),id(30),hash]);await db.query("INSERT INTO eva_closing_publication_events VALUES('org',$1,1,'PUBLISHED')",[id(130)]);
+await db.query("INSERT INTO eva_assisted_closing_versions SELECT $1,organization_id,customer_id,consumer_unit_id,month,21,payload_hash,report FROM eva_assisted_closing_versions WHERE id=$2",[id(31),id(30)]);
+await db.query("INSERT INTO eva_assisted_closing_events(organization_id,closing_id,sequence,state) VALUES('org',$1,1,'READY_FOR_REVIEW')",[id(31)]);
+ok((await call('status',{closingId:id(31)})).row===null);ok(!(await call('list',{stage:'ALL'})).rows.some(r=>r.id===id(31)));
+await db.query("UPDATE eva_assisted_closing_versions SET report=report||jsonb_build_object('changedSource',true) WHERE id=$1",[id(31)]);ok((await call('status',{closingId:id(31)})).row.id===id(31));
+await db.query("UPDATE eva_assisted_closing_versions SET report=(SELECT report FROM eva_assisted_closing_versions WHERE id=$1) WHERE id=$2",[id(30),id(31)]);
+await db.query("INSERT INTO eva_closing_publication_events VALUES('org',$1,2,'WITHDRAWN')",[id(130)]);ok((await call('status',{closingId:id(31)})).row.id===id(31));
+await db.query("INSERT INTO eva_closing_publication_events VALUES('org',$1,3,'PUBLISHED')",[id(130)]);await db.query("INSERT INTO eva_assisted_closing_events(organization_id,closing_id,sequence,state) VALUES('org',$1,2,'APPROVED')",[id(31)]);ok((await call('status',{closingId:id(31)})).row.stage==='PUBLICATION');
 console.log('Document review queue SQL:',checks,'checks passed');
 }finally{await db.close()}})().catch(e=>{console.error(e);process.exitCode=1});
 

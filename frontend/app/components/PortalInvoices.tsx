@@ -4,6 +4,7 @@ import {apiRequest} from '@/app/lib/api/client';
 import DocumentDialog from '@/app/backoffice/documents/DocumentDialog';
 import AutomaticInvoiceIntake from './AutomaticInvoiceIntake';
 import PortalInvoiceViewer from './PortalInvoiceViewer';
+import {usePublicationRefresh} from './usePublicationRefresh';
 import {Alert,Button} from './ui';
 import PortalInvoicePayment from './PortalInvoicePayment';
 import {usePortalUnitScope} from './PortalUnitContext';
@@ -18,10 +19,9 @@ export default function PortalInvoices(){
  const loadedYear=useRef(''),confirmedYear=useRef('');
  const [refreshing,setRefreshing]=useState(false),[confirmed,setConfirmed]=useState(false),[libraryNotice,setLibraryNotice]=useState('');
  const pending=useRef<string|null>(null),previewAbort=useRef<AbortController|null>(null);
- const readingActive=useRef(false);
- useEffect(()=>{const timer=setInterval(()=>{if(document.visibilityState==='visible'&&!readingActive.current)setRevision(v=>v+1);},30000);return()=>{clearInterval(timer);previewAbort.current?.abort();};},[]);
+ useEffect(()=>()=>previewAbort.current?.abort(),[]);
  const [units,setUnits]=useState<{id:string;name:string}[]>([]),[rows,setRows]=useState<Receipt[]>([]),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0),[view,setView]=useState<Receipt|null>(null),[url,setUrl]=useState(''),[readout,setReadout]=useState<{text:string;nextOffset:number|null;previousOffset:number|null;notice:string}|null>(null);
- readingActive.current=!!opened||!!view||uploading||busy||refreshing;
+ const publicationRevision=usePublicationRefresh({paused:!!opened||!!view||uploading||busy||refreshing,intervalMs:30000});
  // Reuse the already authorized identity; refresh the annual library independently.
  const hasScope=scope!==null;
  useEffect(()=>{if(hasScope){setUnits(scope?.identity?.units??[]);return;}const abort=new AbortController();apiRequest<{units:typeof units}>('/api/v1/portal/workspace/context',{signal:abort.signal,cache:'no-store'}).then(r=>{if(!abort.signal.aborted)setUnits(r.units);}).catch(()=>{/* The annual library reports its own availability. */});return()=>abort.abort();},[hasScope,scope?.identity]);
@@ -35,7 +35,7 @@ export default function PortalInvoices(){
    if(retained)setLibraryNotice('A última lista consultada foi preservada. A atualização ainda não foi confirmada.');
   }).finally(()=>{clearTimeout(timer);if(live){setLoading(false);setRefreshing(false);}});
   return()=>{live=false;clearTimeout(timer);abort.abort();};
- },[revision,year]);
+ },[revision,year,publicationRevision]);
 
  async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy)return;const form=e.currentTarget,b=new FormData(form),file=b.get('file');if(!(file instanceof File)||!file.size||file.size>15*1024*1024){setError('Envie PDF, JPEG ou PNG com até 15 MB.');return;}if(!pending.current)pending.current=crypto.randomUUID();b.set('requestId',pending.current);b.set('kind','INVOICE');b.set('consent',b.get('consent')==='on'?'true':'false');setBusy(true);setError('');setNotice('');try{const r=await apiRequest<{processing?:string;replayed?:boolean}>('/api/v1/portal/workspace/uploads',{method:'POST',body:b});setNotice(r.replayed?'EVA: esta fatura já foi recebida. Nenhum novo documento ou leitura foi criado. Acompanhe o status existente.':'Fatura recebida. '+(r.processing==='QUEUED'?'Leitura enfileirada.':r.processing==='PENDING_AUTOMATION'?'A preparação aguarda a fila e a autorização da organização.':'O arquivo está preservado; acompanhe o processamento abaixo.'));pending.current=null;form.reset();setRevision(v=>v+1);window.dispatchEvent(new Event('portal-updated'));}catch(e){setError(e instanceof Error?(e.message==='File too large'?'O arquivo deve ter no máximo 15 MB.':e.message):'Envio não confirmado. Atualize a lista antes de repetir.');}finally{setBusy(false);}}
  async function preview(row:Receipt){previewAbort.current?.abort();setError('');setView(row);setUrl('');setReadout(null);}

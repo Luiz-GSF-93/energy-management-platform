@@ -16,6 +16,7 @@ on:
       - 'backend/src/database/migrations/20261303_eva_published_review_priority.sql'
       - 'backend/src/database/migrations/20261306_eva_queue_rejected_visibility.sql'
       - 'backend/src/database/migrations/20261376_eva_queue_actionable_groups.sql'
+      - 'backend/src/database/migrations/20261383_eva_review_actionable_publication.sql'
       - 'backend/test/eva-document-review-queue.cjs'
       - 'frontend/app/components/EvaDocumentReviewQueue.tsx'
       - 'frontend/app/backoffice/contracts/eva-guided-questions.ts'
@@ -37,18 +38,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
       - run: npm ci --ignore-scripts
         working-directory: backend
-      - run: node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/modules/ocr/eva-document-review.service.spec.ts src/modules/operations/operations.service.spec.ts src/modules/portal-workspace/automatic-intake.service.spec.ts src/modules/ocr/eva-assisted-closing.service.spec.ts
+      - run: node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/modules/ocr/eva-document-review.service.spec.ts src/modules/ocr/eva-manual-preparation.spec.ts src/modules/operations/operations.service.spec.ts src/modules/portal-workspace/automatic-intake.service.spec.ts src/modules/ocr/eva-assisted-closing.service.spec.ts
         working-directory: backend
-      - run: node test/eva-document-review-queue.cjs && node test/eva-prepared-intake-tracking.cjs
+      - run: node test/eva-document-review-queue.cjs && node test/eva-prepared-intake-tracking.cjs && node test/eva-intake-published-completion.cjs && node test/eva-manual-preparation-queue.cjs
         working-directory: backend
       - run: npm run build
         working-directory: backend
       - run: npm ci --ignore-scripts
         working-directory: frontend
-      - run: node test/documents-workspace-tabs.cjs && node test/automatic-intake.cjs && node test/eva-document-review-queue.cjs && node test/eva-assisted-closing.cjs && node test/documents-upload-routing.cjs && node test/eva-guided-review.cjs && node test/ccee-cost-review.cjs
+      - run: node test/eva-manual-preparation.cjs && node test/portal-invoice-reading.cjs && node test/publication-refresh.cjs && node test/documents-workspace-tabs.cjs && node test/automatic-intake.cjs && node test/eva-document-review-queue.cjs && node test/eva-assisted-closing.cjs && node test/documents-upload-routing.cjs && node test/eva-guided-review.cjs && node test/ccee-cost-review.cjs
         working-directory: frontend
       - run: npm run build
         working-directory: frontend

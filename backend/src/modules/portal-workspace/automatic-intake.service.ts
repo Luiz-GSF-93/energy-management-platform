@@ -58,7 +58,7 @@ export class AutomaticIntakeService{
   const present=(result:any)=>external?{...result,completed:[]}:result;
   const administer=async(result:any)=>{if(external)return result;const ids=(result.rows??[]).filter((r:any)=>r.state==='REVIEW_REQUIRED').map((r:any)=>r.id);const [admin,identity]=await Promise.all([this.action(t,'list',null,{},true),ids.length?this.identityAction(t,'list',null,{ids:ids.slice(0,25)}):Promise.resolve({items:[]})]);const items=identity.items;const diagnostics=new Map((items??[]).map((v:any)=>[v.id,v]));return {...result,dismissed:admin.dismissed??[],rows:(result.rows??[]).map((r:any)=>{const d:any=diagnostics.get(r.id);if(!d&&!(admin.dismissible??[]).includes(r.id))return r;return {...r,...(d?{identityReview:{...d,continuation:identityContinuation(d,t.role)}}:{}),status:{...r.status,...((admin.dismissible??[]).includes(r.id)?{canDismiss:true}:{}),...(d?.diagnostic?.read&&!r.status?.read?{read:true,percent:45}:{})}};})};};
   const data=present(await this.action(t,'list',null,selection));
-  const candidates=[...(data.rows??[]),...(data.completed??[])].filter((r:any)=>r.documentId&&r.documentType==='INVOICE_DISTRIBUTOR'&&r.state==='UNKNOWN');
+  const candidates=[...(data.rows??[]),...(data.completed??[])].filter((r:any)=>r.documentId&&r.documentType==='INVOICE_DISTRIBUTOR'&&['UNKNOWN','AWAITING_SOURCES','PROPOSAL_READY'].includes(r.state));
   const ids=[...new Set<string>(candidates.map((r:any)=>r.id))];if(!ids.length)return administer({enabled:true,...data});
   const proof=await readRpc(this.db.getClient(),'eva_intake_published_completions',{p_org:t.organizationId,p_ids:ids},8000);
   const validId=(v:any)=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);

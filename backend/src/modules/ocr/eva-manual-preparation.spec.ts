@@ -10,7 +10,7 @@ describe('manual preparation gateway and private worker',()=>{
  function fixture(){
   const job={id,organizationId:'org',customerId:'customer',consumerUnitId:unit,month:'2026-08',scopeKind:'UNIT',executionId:id};
   const rpc=jest.fn(async(_name:string,args:any):Promise<any>=>args.p_action==='claim'?{data:{id,token:'lease'}}:args.p_action==='context'?{data:{job,delegate:{userId:'actor',roleId:'role',role:'operacional',permissions:[]}}}:args.p_action==='begin'?{data:{accepted:true}}:{data:{alive:true}});
-  const db={getClient:()=>({rpc})},queue=new EvaManualPreparationQueue(db as any,config),closing={prepare:jest.fn(async()=>({row:{id:'closing',organization_id:'org',customer_id:'customer',month:'2026-08',report:{unitIds:[unit]}}}))};
+  const db={getClient:()=>({rpc})},queue=new EvaManualPreparationQueue(db as any,config),closing={history:jest.fn(async():Promise<any>=>({rows:[]})),prepare:jest.fn(async()=>({row:{id:'closing',organization_id:'org',customer_id:'customer',month:'2026-08',report:{unitIds:[unit]}}}))};
   return {rpc,db,queue,closing,job,worker:new EvaManualPreparationWorker(db as any,queue,closing as any)};
  }
  it('persists an intent without invoking the heavy preparation service from the API',async()=>{
@@ -68,6 +68,16 @@ describe('manual preparation gateway and private worker',()=>{
  });
  it('rejects a result from another organization instead of marking it successful',async()=>{
   const f=fixture();f.closing.prepare.mockResolvedValueOnce({row:{id:'closing',organization_id:'foreign',customer_id:'customer',month:'2026-08',report:{unitIds:[unit]}}});await f.worker.runOnce();expect(f.rpc).toHaveBeenCalledWith('eva_manual_preparation_worker',expect.objectContaining({p_body:expect.objectContaining({state:'UNKNOWN'})}));
+ });
+ it.each(['INCOMPLETE','READY_FOR_REVIEW','APPROVED'])('recovers the exact durable %s execution receipt without repeating preparation',async state=>{
+  const f=fixture();f.closing.prepare.mockRejectedValueOnce(Error('lost response'));
+  f.closing.history.mockResolvedValueOnce({rows:[{id,organization_id:'org',customer_id:'customer',month:'2026-08',state,report:{unitIds:[unit],scope:{kind:'UNIT'}}}]});
+  await f.worker.runOnce();expect(f.closing.prepare).toHaveBeenCalledTimes(1);expect(f.closing.history).toHaveBeenCalledTimes(1);
+  const finishes=f.rpc.mock.calls.filter(([,a])=>a.p_action==='finish');expect(finishes).toHaveLength(1);expect(finishes[0][1].p_body).toEqual({state:'SUCCEEDED',closingId:id});
+ });
+ it.each([{id:'older'},{organization_id:'foreign'},{customer_id:'other'},{month:'2026-07'},{state:'PREPARING'},{report:{unitIds:[unit],scope:{kind:'CUSTOMER'}}}])('refuses an unrelated or uncertain durable result %j',async patch=>{
+  const f=fixture();f.closing.prepare.mockRejectedValueOnce(Error('lost response'));f.closing.history.mockResolvedValueOnce({rows:[{id,organization_id:'org',customer_id:'customer',month:'2026-08',state:'INCOMPLETE',report:{unitIds:[unit],scope:{kind:'UNIT'}},...patch}]});
+  await f.worker.runOnce();expect(f.closing.prepare).toHaveBeenCalledTimes(1);expect(f.rpc).toHaveBeenCalledWith('eva_manual_preparation_worker',expect.objectContaining({p_action:'finish',p_body:expect.objectContaining({state:'UNKNOWN'})}));
  });
  it('keeps one execution in flight and heartbeats without starting another job',async()=>{
   jest.useFakeTimers();const f=fixture();let finish!:(r:any)=>void;f.closing.prepare.mockImplementationOnce(()=>new Promise(resolve=>finish=resolve));const first=f.worker.runOnce();await jest.advanceTimersByTimeAsync(0);await f.worker.runOnce();expect(f.closing.prepare).toHaveBeenCalledTimes(1);await jest.advanceTimersByTimeAsync(30000);expect(f.rpc).toHaveBeenCalledWith('eva_manual_preparation_worker',expect.objectContaining({p_action:'heartbeat'}));finish({row:{id:'closing',organization_id:'org',customer_id:'customer',month:'2026-08',report:{unitIds:[unit]}}});await first;expect(jest.getTimerCount()).toBe(0);
