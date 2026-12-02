@@ -91,6 +91,7 @@ on:
       - 'backend/src/modules/ocr/eva-assisted-closing*'
       - 'backend/src/database/migrations/20261110_eva_assisted_closing.sql'
       - 'backend/test/eva-assisted-closing.cjs'
+      - 'backend/src/database/migrations/20261384_eva_approval_unit_fee_default.sql'
       - 'frontend/app/backoffice/contracts/AssistedClosingReview*'
       - 'frontend/test/eva-assisted-closing.cjs'
       - 'frontend/app/backoffice/contracts/CceeCostReview.tsx'

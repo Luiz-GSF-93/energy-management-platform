@@ -158,6 +158,31 @@ const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
  await setCommercial([commercial[0],changedSibling]);ok((await scoped('finish',id(1),id(73),{},'CUSTOMER')).state==='INCOMPLETE');
  await deny(()=>db.query('UPDATE eva_assisted_closing_versions SET source_snapshot=source_snapshot WHERE id=$1',[id(70)]));
 
+ await db.exec(fs.readFileSync(path.join(__dirname,'../src/database/migrations/20261384_eva_approval_unit_fee_default.sql'),'utf8'));
+ const hybrid={...contract,remuneration_model:'HYBRID'};
+ ok(!await requires(snap([hybrid],[])));
+ for(const patch of [{start_date:'2026-08-02'},{end_date:'2026-08-30'},{remuneration_model:'UNKNOWN'},{organization_id:'other'},{customer_id:'other'}])ok(await requires(snap([{...hybrid,...patch}],[])));
+ ok(await requires(snap([hybrid,{...hybrid,id:'overlapping'}],[])));
+ ok(!await requires(snap([hybrid,{...hybrid,id:'expired',end_date:'2026-07-31'}],[])));
+ ok(await requires(snap([hybrid],[{...rule,variable_fee_basis:'CONSOLIDATED'}])));
+ ok(await requires(snap([hybrid],[{...rule,source:'  ' }])));
+ ok(await requires(snap([hybrid],[rule,{...rule,id:'ambiguous'}])));
+ ok(!await requires(snap([hybrid],[rule])));
+ ok(!await requires(snap([{...hybrid,organization_id:'tenant-b',customer_id:'buyer-b'}],[]),'tenant-b','buyer-b'));
+ ok(await requires(snap([hybrid],[]),'tenant-b','buyer-b'));
+ for(const role of ['anon','authenticated','service_role'])ok(!(await db.query("SELECT has_function_privilege($1,'eva_unit_fee_requires_consolidation(jsonb,text,text,text)','EXECUTE') allowed",[role])).rows[0].allowed);
+ const defaultCapture=async contracts=>db.exec(`CREATE OR REPLACE FUNCTION capture_financial_sources(text,text,text) RETURNS jsonb LANGUAGE sql AS $$SELECT jsonb_build_object('tables',jsonb_build_object('consumer_units',(SELECT jsonb_agg(to_jsonb(u)) FROM public.consumer_units u WHERE organization_id=$1 AND customer_id=$2),'management_contracts','${JSON.stringify(contracts)}'::jsonb,'management_fee_allocations','[]'::jsonb))$$;`);
+ await setCommercial(commercial);await defaultCapture([hybrid]);
+ const generalSources=await scoped('capture',id(1),null,{}),generalBody={...ub,basis:'a1'.repeat(32),sources:generalSources};
+ await scoped('reserve',id(1),id(80),generalBody);await scoped('finish',id(1),id(80),{});
+ await deny(()=>scoped('decide',id(1),id(80),decision));
+ await deny(()=>scoped('decide',id(1),id(80),{...decision,hash:'0'.repeat(64)},'UNIT',id(24),'manager'));
+ ok((await scoped('decide',id(1),id(80),decision,'UNIT',id(24),'manager')).state==='APPROVED');
+ const generalEvents=(await db.query('SELECT count(*) n FROM eva_assisted_closing_events WHERE closing_id=$1',[id(80)])).rows[0].n;
+ await scoped('decide',id(1),id(80),decision,'UNIT',id(24),'manager');ok((await db.query('SELECT count(*) n FROM eva_assisted_closing_events WHERE closing_id=$1',[id(80)])).rows[0].n===generalEvents);
+ const freshness=await scoped('capture',id(1),null,{});await scoped('reserve',id(1),id(81),{...ub,basis:'b1'.repeat(32),sources:freshness});await scoped('finish',id(1),id(81),{});
+ await defaultCapture([{...hybrid,savings_percentage:9}]);await deny(()=>scoped('decide',id(1),id(81),decision,'UNIT',id(24),'manager'));
+
  console.log('Assisted closing SQL:',checks,'checks passed');
  }finally{await db.close()}})().catch(e=>{console.error(e);process.exitCode=1});
 
