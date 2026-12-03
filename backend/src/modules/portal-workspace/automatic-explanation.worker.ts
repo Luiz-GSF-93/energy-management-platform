@@ -12,7 +12,7 @@ import {TenantContext} from '../../common/interfaces/tenant-context.interface';
  * financial draft. Source-backed fields are available before a model runs. */
 @Injectable()
 export class AutomaticExplanationWorker implements OnModuleInit,OnModuleDestroy{
- private poller=new EvaPoller();private stopped=false;private busy=false;private log=new Logger(AutomaticExplanationWorker.name);
+ private poller=new EvaPoller('BACKGROUND');private stopped=false;private busy=false;private log=new Logger(AutomaticExplanationWorker.name);
  constructor(private db:SupabaseService,private assistant:OcrAssistantService,private ai:BackofficeAiService){}
  onModuleInit(){if(!scheduledWorkEnabled('EVA'))return;if(intakeOrganizations().length)this.schedule();}
  onModuleDestroy(){this.poller.stop();this.stopped=true;}

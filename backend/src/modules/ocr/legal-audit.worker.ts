@@ -13,7 +13,7 @@ import {legalEvidence} from './legal-audit.service';
 import {legalAuditPdf} from './legal-audit.pdf';
 @Injectable()
 export class LegalAuditWorker implements OnModuleInit,OnModuleDestroy{
- private poller=new EvaPoller();private busy=false;private logger=new Logger(LegalAuditWorker.name);private ocr=new AzureInvoiceConnector(azureConfig(process.env),fetch,'prebuilt-read');
+ private poller=new EvaPoller('BACKGROUND');private busy=false;private logger=new Logger(LegalAuditWorker.name);private ocr=new AzureInvoiceConnector(azureConfig(process.env),fetch,'prebuilt-read');
  constructor(private db:SupabaseService,private config:ConfigService,private ai:BackofficeAiService){}
  onModuleInit(){if(scheduledWorkEnabled('EVA')&&this.config.get('LEGAL_AUDIT_ENABLED')==='true'&&this.config.get('LEGAL_AUDIT_WORKER_ENABLED')==='true'){void this.ai.connectionStatus().then(status=>this.logger.log({event:'LEGAL_AI_CONNECTION',...status})).catch(()=>this.logger.warn('LEGAL_AI_CONNECTION_UNCONFIRMED'));this.poller.start(()=>this.runOnce(),5000,()=>this.logger.warn('LEGAL_AUDIT_RECEIPT_PENDING'));}}
  onModuleDestroy(){this.poller.stop();}

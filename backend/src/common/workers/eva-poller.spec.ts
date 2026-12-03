@@ -39,6 +39,24 @@ describe('EVA process placement and bounded polling',()=>{
    await jest.advanceTimersByTimeAsync(1);expect(run).toHaveBeenCalledTimes(2);
   }finally{p.stop();}
  });
+ it('admits preparation before optional explanations already waiting without adding a slot',async()=>{
+  jest.useFakeTimers();jest.spyOn(Math,'random').mockReturnValue(0);
+  const order:string[]=[],releases:Array<()=>void>=[],holder=new EvaPoller(),explanation=new EvaPoller('BACKGROUND'),preparation=new EvaPoller('PREPARATION');
+  const run=(name:string)=>async()=>{order.push(name);await new Promise<void>(r=>releases.push(r));};
+  holder.start(run('holder'),5000,jest.fn());explanation.start(run('explanation'),5000,jest.fn());preparation.start(run('preparation'),5000,jest.fn());
+  try{await jest.advanceTimersByTimeAsync(5000);expect(order).toEqual(['holder']);releases[0]();await jest.advanceTimersByTimeAsync(1000);expect(order).toEqual(['holder','preparation']);expect(evaPollingMetrics().activeTasks).toBe(1);
+   releases[1]();await jest.advanceTimersByTimeAsync(1000);expect(order).toEqual(['holder','preparation','explanation']);
+  }finally{holder.stop();preparation.stop();explanation.stop();releases.forEach(r=>r());await jest.advanceTimersByTimeAsync(0);}
+ });
+ it('ages optional work ahead of newer preparation after thirty seconds and never preempts active work',async()=>{
+  jest.useFakeTimers();jest.spyOn(Math,'random').mockReturnValue(0);
+  const order:string[]=[],releases:Array<()=>void>=[],holder=new EvaPoller(),background=new EvaPoller('BACKGROUND'),preparation=new EvaPoller('PREPARATION');
+  const run=(name:string)=>async()=>{order.push(name);await new Promise<void>(r=>releases.push(r));};
+  holder.start(run('holder'),1000,jest.fn());background.start(run('background'),1000,jest.fn());
+  try{await jest.advanceTimersByTimeAsync(30000);expect(order).toEqual(['holder']);preparation.start(run('preparation'),1000,jest.fn());await jest.advanceTimersByTimeAsync(1000);releases[0]();await jest.advanceTimersByTimeAsync(1000);expect(order).toEqual(['holder','background']);
+   background.stop();releases[1]();await jest.advanceTimersByTimeAsync(1000);expect(order).toEqual(['holder','background','preparation']);
+  }finally{holder.stop();background.stop();preparation.stop();releases.forEach(r=>r());await jest.advanceTimersByTimeAsync(0);}
+ });
  it('serves three continuously busy pollers in waiting order without starving the third',async()=>{
   process.env.ENERGYOS_PROCESS_ROLE='EVA_WORKER';jest.useFakeTimers();jest.spyOn(Math,'random').mockReturnValue(0);
   const ps=[new EvaPoller(),new EvaPoller(),new EvaPoller()],order:number[]=[],releases:Array<()=>void>=[];

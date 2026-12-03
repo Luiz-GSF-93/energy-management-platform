@@ -32,7 +32,7 @@ import {portalInvoiceKind} from './portal-invoice-kind';
 
 @Injectable()
 export class AutomaticIntakeWorker implements OnModuleInit,OnModuleDestroy{
- private poller=new EvaPoller();private stopped=false;private busy=false;private log=new Logger(AutomaticIntakeWorker.name);
+ private poller=new EvaPoller('PREPARATION');private stopped=false;private busy=false;private log=new Logger(AutomaticIntakeWorker.name);
  constructor(private db:SupabaseService,private connector:AzureInvoiceConnector,private ocr:OcrQueueService,private assistant:OcrAssistantService,private closing:EvaAssistedClosingService,private ai:BackofficeAiService,@Optional() private drafts?:OcrMachineDraftService,@Optional() private officialFlags?:AneelTariffFlagsService){}
  onModuleInit(){if(!scheduledWorkEnabled('EVA'))return;if(intakeOrganizations().length)this.schedule();}
  onModuleDestroy(){this.poller.stop();this.stopped=true;}
