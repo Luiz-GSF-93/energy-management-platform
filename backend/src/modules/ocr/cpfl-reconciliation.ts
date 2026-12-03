@@ -15,7 +15,11 @@ export function reconcileCpflOperations(input:CpflOperation[]){
  const ordered=index(subtotal)>=0&&index(distributor)>index(subtotal)&&index(adjustments)>index(distributor)&&index(total)>index(adjustments);
  if(!ordered)return {state:'NOT_VERIFIABLE',checks:[{label:'Sequência de subtotais e total',state:'NOT_VERIFIABLE',differenceCents:null}]};
  check('Soma das operações até o subtotal',subtotal,rows.slice(0,index(subtotal)));
- check('Subtotal versus total distribuidora',distributor,[subtotal!]);
+ // A separately printed refund/charge may sit between these two totals.
+ // It participates once in this bridge and once in the detailed invoice sum.
+ const bridge=rows.slice(index(subtotal)+1,index(distributor));
+ if(bridge.some(r=>!['CHARGE','CREDIT'].includes(r.role)||!r.source||r.issues?.some(i=>['UNVERIFIED_SOURCE','MERGED_OR_DUPLICATE_CELL','UNMAPPED_COLUMN'].includes(i)))||new Set(bridge.map(r=>r.source)).size!==bridge.length)checks.push({label:'Ajustes entre subtotal e total distribuidora',state:'NOT_VERIFIABLE',differenceCents:null});
+ else check('Subtotal e ajustes versus total distribuidora',distributor,[subtotal!,...bridge]);
  // Some CPFL invoices print the credit subtotal as an unsigned magnitude.
  // Interpret it only when every detailed signed amount and the final invoice agree.
  const detail=rows.slice(index(distributor)+1,index(adjustments));

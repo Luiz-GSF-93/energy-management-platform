@@ -138,3 +138,5 @@ it('refreshes a stale subtotal check after exact source-backed monetary classifi
  }finally{if(prior===undefined)delete process.env.EVA_SOURCE_PREPARATION_V3_ENABLED;else process.env.EVA_SOURCE_PREPARATION_V3_ENABLED=prior;}
 });
 
+
+it.each(['-12.00','12.00'])('identifies only a verified, explicitly negative DISE refund: %s',amount=>{const previous=process.env.EVA_SOURCE_PREPARATION_V3_ENABLED;process.env.EVA_SOURCE_PREPARATION_V3_ENABLED='true';try{const x=fixture();x.layout.layoutId='cpfl-paulista-a';const row={source:'refund',role:'UNKNOWN',component:'OTHER',issues:['UNMAPPED_COMPONENT'],fields:{description:x.field('Ressarcimento DISE'),amount:x.field(amount)},arithmetic:{state:'NOT_VERIFIABLE'}};x.layout.operations.push(row);const r=globalModelLayout(x.raw).operations.at(-1)!;expect(r.role).toBe(amount.startsWith('-')?'CREDIT':'UNKNOWN');expect(row.role).toBe('UNKNOWN');}finally{if(previous===undefined)delete process.env.EVA_SOURCE_PREPARATION_V3_ENABLED;else process.env.EVA_SOURCE_PREPARATION_V3_ENABLED=previous;}});

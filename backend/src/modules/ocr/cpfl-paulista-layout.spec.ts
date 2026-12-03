@@ -75,3 +75,8 @@ it('V3 reads customer CNPJ inside the installation block while preserving issuer
   process.env.EVA_SOURCE_PREPARATION_V3_ENABLED='true';add('Código da Instalação');expect(extractCpflPaulistaLayout(raw).fields.some(f=>f.name==='customerTaxId')).toBe(false);
  }finally{if(prior===undefined)delete process.env.EVA_SOURCE_PREPARATION_V3_ENABLED;else process.env.EVA_SOURCE_PREPARATION_V3_ENABLED=prior;}
 });
+
+describe('flag key/value substring evidence',()=>{
+ it.each(['Amarela 31 Dias','13.200\nAmarela 31 Dias','Verde\n31 Dias'])('recognizes the original, verified flag substring: %s',content=>{const {raw,field}=fixture();raw.keyValuePairs.push({key:{content:'Bandeiras Tarifárias'},value:field(content)});const blocks=extractCpflPaulistaLayout(raw).blocks.filter(b=>b.kind==='FLAGS_GD');expect(blocks).toHaveLength(1);expect(blocks[0].rows[0].cells[0].value.text).toMatch(/(?:Amarela|Verde)/);});
+ it('rejects changed source text and duplicate flag candidates',()=>{const {raw,field}=fixture();const value=field('Amarela 31 Dias');raw.keyValuePairs.push({key:{content:'Bandeiras Tarifárias'},value},{key:{content:'Bandeiras Tarifárias'},value});expect(extractCpflPaulistaLayout(raw).blocks.filter(b=>b.kind==='FLAGS_GD')).toHaveLength(0);raw.keyValuePairs.pop();raw.content=raw.content.replace('Amarela','Vermelha');expect(extractCpflPaulistaLayout(raw).blocks.filter(b=>b.kind==='FLAGS_GD')).toHaveLength(0);});
+});

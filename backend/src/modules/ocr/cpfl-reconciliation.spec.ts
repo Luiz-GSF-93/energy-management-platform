@@ -18,3 +18,10 @@ it('ignores printed information outside the charge sequence without hiding unkno
  expect(reconcileCpflOperations([{...info,role:'UNKNOWN'},...rows]).state).not.toBe('MATCH');
  expect(reconcileCpflOperations([info,...rows.slice(0,7),{...rows[7],fields:{...rows[7].fields,amount:{...rows[7].fields.amount,decimal:'71.00'}}}]).state).toBe('DIVERGENT');
 });
+
+describe('signed adjustments between subtotal and distributor total',()=>{
+ const fixture=()=>{const rows=sample();rows.splice(2,0,{source:'bridge',component:'REFUND',role:'CREDIT',issues:[],fields:{description:{text:'Devol Pagamento Indevido'},amount:{decimal:'-5.00'}}} as any);rows[3].fields.amount.decimal='95.00';rows[8].fields.amount.decimal='65.00';return rows;};
+ it('includes the explicit credit without changing the source or double counting',()=>{const rows=fixture(),before=JSON.stringify(rows);expect(reconcileCpflOperations(rows).state).toBe('MATCH');expect(JSON.stringify(rows)).toBe(before);});
+ it.each(['UNKNOWN','TOTAL','INFORMATION'])('does not use a %s adjustment as a signed term',role=>{const rows=fixture();rows[2].role=role as any;expect(reconcileCpflOperations(rows).state).not.toBe('MATCH');});
+ it('keeps an actual one-cent difference blocked',()=>{const rows=fixture();rows[3].fields.amount.decimal='95.01';expect(reconcileCpflOperations(rows).state).toBe('DIVERGENT');});
+});
