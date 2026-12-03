@@ -1,3 +1,4 @@
+import {identityContinuation} from './identity-continuation';
 import {intakeIdentityDiagnostic} from './automatic-intake-triage';
 const c={id:'customer',company_name:'EMPRESA SINTETICA',document:'11222333000181'},u={id:'unit',customer_id:'customer',consumer_unit_number:'1234567',address:'RUA EXEMPLO 123'};
 const bill='EMPRESA SINTETICA CNPJ 11.222.333/0002-62\nUC 1234567\nRUA EXEMPLO 123\nReferencia JUL/2026';
@@ -36,3 +37,5 @@ it('preserves a split AV glyph in a supplier fiscal address for source-bound hum
  const d=intakeIdentityDiagnostic([{page:1,text}],c,u,'a'.repeat(64),'2026-01');
  expect(d?.fields[1]).toMatchObject({status:'MISMATCH',found:['A V EXEMPLO FISCAL, 246']});expect(d?.fields[2]).toMatchObject({status:'INCONCLUSIVE',found:[]});expect(d?.action).toBe('REVIEW');
 });
+
+it.each(['ESVC','EVC','ROD','ROD.'])('recognizes an explicit recipient highway abbreviation %s without accepting its discrepancy automatically',prefix=>{const street=prefix+' ESTRADA SINTETICA SN KM 2 A 200 METROS';const text='DANFE CNPJ DESTINATARIO / REMETENTE\nEMPRESA SINTETICA 11.222.333/0001-81\n'+street+'\nFATURA / DUPLICATAS\nDADOS DO PRODUTO / SERVICO\nENERGIA ELETRICA fornecida no mes de marco/2026\nDADOS ADICIONAIS';const d=intakeIdentityDiagnostic([{page:1,text}],c,u,'a'.repeat(64),'2026-03');expect(d?.fields[1]).toMatchObject({status:'MISMATCH',found:[street]});expect(d?.fields[0].status).toBe('MATCH');expect(d?.fields[3].status).toBe('MATCH');expect(d?.action).toBe('REVIEW');expect(identityContinuation({diagnostic:d},'operacional')).toBe('ADDRESS');expect(identityContinuation({diagnostic:d},'consulta')).toBeNull();});
