@@ -36,3 +36,14 @@ describe('preserved XML supply labels and unit-price precision',()=>{
 });
 
 it('marks UC as optional on a supplier XML without losing its CNPJ/address identity',()=>{const x=readFiscalXml(invoice('55','Competencia: 07/2026')),c={id:'customer',document:'11444777000161',company_name:'Cliente sintetico'},u={id:'unit',customer_id:'customer',consumer_unit_number:'1234567',address:'Rua Exemplo, 123, Centro'};expect(xmlUnitMatch(x.fiscal,c,u,'2026-07').matched).toBe(true);expect(xmlIntakeDiagnostic(x,c,u,'2026-07').fields[2]).toMatchObject({found:[],status:'INCONCLUSIVE'});});
+
+describe('Explicit supplier competence with short year',()=>{
+ it.each(['Mes de referencia 04/26 - Vencimento: 12/05/26','Referência: 4/26','COMPETENCIA 04/2026'])('reads the supply label, never the due date: %s',extra=>{const x=readFiscalXml(invoice('55',extra));expect(fiscalSupplyMonths(x.fiscal)).toEqual(['2026-04']);expect(xmlUnitMatch(x.fiscal,{document:'11444777000161'},{consumer_unit_number:'1234567',address:'Rua Exemplo, 123, Centro'},'2026-04').matched).toBe(true);});
+ it('does not infer competence from issue/payment dates or remove explicit conflicts',()=>{expect(fiscalSupplyMonths(readFiscalXml(invoice('55','Vencimento: 12/05/26')).fiscal)).toEqual([]);expect(fiscalSupplyMonths(readFiscalXml(invoice('55','Mes de referencia 04/26; Competencia 05/2026')).fiscal)).toEqual(['2026-05','2026-04']);});
+});
+
+describe('Structured supplier ICMS without duplicated taxation',()=>{
+ const proposal=(tax:string)=>{const bytes=Buffer.from(invoice('55','Mes de referencia 04/26').toString().replace('</prod></det>','</prod><imposto><ICMS>'+tax+'</ICMS></imposto></det>'));const x=readFiscalXml(bytes);return xmlSupplierProposal(x,'2026-04','11444777000161',{documentId:'synthetic',fileHash:x.fiscal.sourceHash},{unitNumber:'1234567',address:'Rua Exemplo, 123, Centro'});};
+ it('recognizes a reconciled positive ICMS00 included in the original energy total',()=>{expect(proposal('<ICMS00><CST>00</CST><vBC>200.00</vBC><pICMS>18.0000</pICMS><vICMS>36.00</vICMS></ICMS00>')).toMatchObject({taxTreatment:'INCLUDED',taxEvidence:{kind:'INVOICE_ICMS_INCLUDED',icmsAmount:'36.00'},financialApproval:false});});
+ it.each(['0.00','35.00','37.00'])('keeps unproven or inconsistent tax as a specific review, amount=%s',amount=>{expect(proposal('<ICMS00><CST>00</CST><vBC>200.00</vBC><pICMS>18.0000</pICMS><vICMS>'+amount+'</vICMS></ICMS00>')).toMatchObject({taxTreatment:'REVIEW',taxEvidence:null});});
+});
