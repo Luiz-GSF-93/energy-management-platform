@@ -1,6 +1,10 @@
 import {reconcileCpflOperations} from './cpfl-reconciliation';
 import {reconcileCpflTaxes} from './cpfl-tax-reconciliation';
-const keys=['amount','quantity','grossRate','icmsAmount','pisAmount','cofinsAmount'];
+import {globalFieldEvidence} from './eva-global-model';
+import {cpflReference} from './cpfl-measurements';
+// Quantities are corrected in monthly measurements, with their own version.
+// This editor cannot silently change already validated consumption/demand.
+const keys=['amount','grossRate','icmsAmount','pisAmount','cofinsAmount'];
 export type InvoiceFieldReview={documentId:string;sourceHash:string;reason:string;confirmed:true;patches:{source:string;field:string;before:string|null;value:string}[]};
 export function invoiceFieldReviewInput(v:any):InvoiceFieldReview{
  if(!v||Object.keys(v).sort().join(',')!=='confirmed,documentId,patches,reason,sourceHash'||typeof v.documentId!=='string'||!v.documentId||!/^[a-f0-9]{64}$/.test(v.sourceHash??'')||v.confirmed!==true||typeof v.reason!=='string'||v.reason.trim().length<30||v.reason.length>2000||!Array.isArray(v.patches)||!v.patches.length||v.patches.length>50)throw Error('Confira os campos corrigidos e justifique com pelo menos 30 caracteres.');
@@ -10,6 +14,19 @@ export function invoiceFieldReviewInput(v:any):InvoiceFieldReview{
 }
 export function invoiceReviewFields(layout:any){
  return (layout?.operations??[]).filter((r:any)=>['CHARGE','CREDIT','TOTAL','UNKNOWN'].includes(r.role)).flatMap((r:any)=>keys.filter(k=>r.fields?.[k]).map(k=>({source:r.source,field:k,label:r.fields.description?.text??r.component,before:r.fields[k].decimal??null,text:r.fields[k].text??'',component:r.component})));
+}
+export function reviewedInvoiceProposalReady(c:any){
+ const proof=c.invoiceFieldReview,layout=c.layout;
+ if(!proof||proof.financialApproval!==false||proof.sourceHash!==c.document?.file_hash||c.originalIdentity?.state!=='MATCH'||c.originalIdentity.fileHash!==proof.sourceHash||!c.source?.raw||layout?.layoutId!=='cpfl-paulista-a'||layout.reconciliation?.state!=='MATCH'||c.unit?.status!=='ACTIVE'||c.unit.free_market!==true||c.unit.tariff_group!=='A'||c.unit.tariff_modality!=='GREEN')return false;
+ const refs=[...new Set(layout.fields.filter((f:any)=>f.name==='reference').map((f:any)=>cpflReference(f.value.text)))];
+ if(refs.length!==1||refs[0]!==c.month)return false;
+ const rows=layout.operations.filter((r:any)=>r.role!=='INFORMATION');
+ if(!rows.length||rows.filter((r:any)=>r.component==='TOTAL_A_PAGAR').length!==1)return false;
+ return rows.every((r:any)=>r.role!=='UNKNOWN'&&!['DIVERGENT','DIFFERENCE'].includes(r.arithmetic?.state)&&!r.issues.some((i:string)=>['UNVERIFIED_SOURCE','UNMAPPED_COMPONENT','UNMAPPED_COLUMN','MERGED_OR_DUPLICATE_CELL'].includes(i))&&!!r.fields.amount?.decimal&&Object.entries(r.fields).every(([key,f]:[string,any])=>{
+  if(proof.changes.some((p:any)=>p.source===r.source&&p.field===key))return true;
+  if(!f.text?.trim())return true;
+  const e=globalFieldEvidence(c.source.raw,f);return e.filled&&e.confidence!==null&&e.confidence>0.85;
+ }));
 }
 /** Explicit field corrections are a separate audited interpretation, never OCR replacement. */
 export function applyInvoiceFieldReview(c:any,review:InvoiceFieldReview,actor:string){

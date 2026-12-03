@@ -1,4 +1,4 @@
-import {applyInvoiceFieldReview,invoiceReviewFields} from './invoice-field-review';
+import {applyInvoiceFieldReview,invoiceReviewFields,reviewedInvoiceProposalReady} from './invoice-field-review';
 import {documentedInvoiceProposalReady} from './eva-global-model';
 import {withSupplierInvoiceContinuation} from './supplier-invoice-evidence';
 import {validatedCceeCostHistory} from './ccee-validated-cost-history';
@@ -75,7 +75,7 @@ export class CalculationAutofillService{
   if(manual===undefined)restored=await this.savedCommercial({unit,month},c.document,u.customer_id,t);
   c.manualOverrides=manual??restored?.values??{};c.manualAuthor=manual?t.userId:restored?.author??null;
   const sourceFields=invoiceReviewFields(c.layout);
-  if(c.manualOverrides.invoiceReview){try{c=applyInvoiceFieldReview(c,c.manualOverrides.invoiceReview,c.manualAuthor);c.proposalReady=c.proposalReady||documentedInvoiceProposalReady(c.source.raw,c.layout,c.originalIdentity);}catch(e){throw new ConflictException(e instanceof Error?e.message:'Confira a correção dos campos.');}}
+  if(c.manualOverrides.invoiceReview){try{c=applyInvoiceFieldReview(c,c.manualOverrides.invoiceReview,c.manualAuthor);c.proposalReady=c.proposalReady||documentedInvoiceProposalReady(c.source.raw,c.layout,c.originalIdentity)||reviewedInvoiceProposalReady(c);}catch(e){throw new ConflictException(e instanceof Error?e.message:'Confira a correção dos campos.');}}
   c.invoiceReviewFields=sourceFields;
   if(cceeEstimateEnabled()){
    if(c.manualOverrides.cceeEstimate)c.cceeEstimate=operatorCceeEstimate(c.manualOverrides.cceeEstimate,c.manualAuthor,c.month,c.cost?.costs?.items??[],c.cost?.costs?.noCosts===true);
