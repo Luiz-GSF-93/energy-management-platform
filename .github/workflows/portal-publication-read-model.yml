@@ -1,0 +1,23 @@
+name: Portal publication read model isolation
+on:
+  pull_request:
+    paths: ['backend/src/database/migrations/20261387_portal_publication_read_model.sql', 'backend/test/database/portal-publication-read-model.test.mjs', '.github/workflows/portal-publication-read-model.yml']
+  push:
+    branches: [main]
+    paths: ['backend/src/database/migrations/20261387_portal_publication_read_model.sql', 'backend/test/database/portal-publication-read-model.test.mjs', '.github/workflows/portal-publication-read-model.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  published-data-isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+        working-directory: backend
+      - run: node test/database/portal-publication-read-model.test.mjs && node test/database/portal-estimate-runtime.test.cjs && node test/database/portal-acl-runtime.test.cjs && node test/database/verify-portal-ready-facts.mjs
+        working-directory: backend
