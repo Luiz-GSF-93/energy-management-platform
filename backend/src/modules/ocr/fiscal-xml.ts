@@ -73,6 +73,8 @@ export function readFiscalXml(bytes:Buffer){
  * stored fiscal/raw object remains unchanged so preserved extractions replay. */
 export function fiscalSupplyMonths(fiscal:{months:string[];extra:string;rows:{description:string;additionalInformation?:string}[]}){
  const months=new Set(fiscal.months),text=[fiscal.extra,...fiscal.rows.flatMap(r=>[r.description,r.additionalInformation??''])].join('\n').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+ // Explicit labelled competence accepts the supplier's two-digit year; payment dates never participate.
+ for(const m of text.matchAll(/(?:COMPETENCIA|(?:MES DE )?REFERENCIA|FATURAMENTO REF)\s*[:.]?\s*(0?[1-9]|1[0-2])\s*\/\s*(20\d{2}|\d{2})\b/g))months.add((m[2].length===2?'20'+m[2]:m[2])+'-'+m[1].padStart(2,'0'));
  for(const m of text.matchAll(/PERIODO\s+DE\s+(?:SUPRIMENTO\s+)?FORNECIMENTO\s*[:.]?\s*(0?[1-9]|1[0-2])(?:\s*[/.-]\s*|\s+)(20\d{2})\b/g))months.add(m[2]+'-'+m[1].padStart(2,'0'));
  return [...months];
 }
@@ -98,5 +100,7 @@ export function xmlSupplierProposal(xml:ReturnType<typeof readFiscalXml>,month:s
  if(money(row.amount)!==f.amount||(product+cent/2n)/cent!==precision(row.amount)/10n**10n)return null;
  // Additional freight/taxes/discounts not represented in this single energy row
  // prevent total reconciliation above; no exemption or net tax is inferred.
- return {format:'supplier-invoice-proposal-1',month,quantityMwh:row.quantity,pricePerMwh:price,amount:f.amount,...source,nature:'DOCUMENT_PROPOSAL',reviewRequired:true,financialApproval:false,taxTreatment:'REVIEW',taxEvidence:null,fiscalIdentity:{kind:'NFE_ACCESS_KEY',key:f.key},taxIdentity:proof.taxIdentity,observations:['Extração determinística do XML; valores e protocolo declarados pelo arquivo. Assinatura e situação fiscal não foram consultadas. Não comprova pagamento.'],xmlVersion:FISCAL_XML_VERSION};
+ const icms=node(node(row.taxes).ICMS),tax=node(icms.ICMS00),base=decimal(tax.vBC,2),taxAmount=decimal(tax.vICMS,2),taxRate=decimal(tax.pICMS,4);
+ const included=Object.keys(icms).length===1&&tax.CST==='00'&&base===row.amount&&!!taxAmount&&!!taxRate&&scaled(taxAmount)>0n&&scaled(taxRate)>0n&&scaled(taxRate)<100n*100000000n&&((scaled(base!)/1000000n*scaled(taxRate)+5000000000n)/10000000000n===scaled(taxAmount)/1000000n);
+ return {format:'supplier-invoice-proposal-1',month,quantityMwh:row.quantity,pricePerMwh:price,amount:f.amount,...source,nature:'DOCUMENT_PROPOSAL',reviewRequired:true,financialApproval:false,taxTreatment:included?'INCLUDED':'REVIEW',taxEvidence:included?{kind:'INVOICE_ICMS_INCLUDED',source:'ICMS00 do XML original: base igual ao total da energia e imposto conciliado com a alíquota declarada; não acrescentar ICMS novamente.',icmsBase:base,icmsAmount:taxAmount,rate:taxRate}:null,fiscalIdentity:{kind:'NFE_ACCESS_KEY',key:f.key},taxIdentity:proof.taxIdentity,observations:['Extração determinística do XML; valores e protocolo declarados pelo arquivo. Assinatura e situação fiscal não foram consultadas. Não comprova pagamento.'],xmlVersion:FISCAL_XML_VERSION};
 }

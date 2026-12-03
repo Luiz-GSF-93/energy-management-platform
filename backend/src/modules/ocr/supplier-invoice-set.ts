@@ -57,16 +57,30 @@ export function supplierInvoiceSet(documents:any[],proposals:any[]){
   observations:[`${invoices.length} nota(s) distinta(s) consolidada(s); valores fiscais preservados por documento. Preço médio nominal ponderado por MWh; bases tributárias podem diferir.`,...(!issues.length&&sources.length>invoices.length?['Cópias da mesma nota não foram somadas novamente.']:[])]};
 }
 
+/** A replacement changes only this review's economic selection. Every original
+ * document/hash remains bound to the complete set and in the audit report. */
+export function reviewedSupplierInvoiceSet(p:any,allocation:any){
+ const choices=allocation?.invoiceDisposition;if(!choices)return {...p,excludedInvoices:[]};
+ if(choices.length!==p.invoices.length||choices.some((x:any)=>!p.invoices.some((n:any)=>n.documentId===x.documentId&&n.fileHash===x.fileHash)))throw Error('A finalidade deve corresponder a todas as notas e hashes do conjunto atual.');
+ const replacing=choices.filter((x:any)=>x.kind==='REPLACEMENT'),targets=replacing.map((x:any)=>x.replacesDocumentId);
+ if(new Set(targets).size!==targets.length||replacing.some((x:any)=>x.replacesDocumentId===x.documentId||!p.invoices.some((n:any)=>n.documentId===x.replacesDocumentId)||replacing.some((n:any)=>n.documentId===x.replacesDocumentId)))throw Error('Selecione uma nota anterior distinta para cada substituição, sem ciclos.');
+ const invoices=p.invoices.filter((n:any)=>!targets.includes(n.documentId)).map((n:any)=>({...n,purchaseKind:choices.find((x:any)=>x.documentId===n.documentId).kind}));
+ if(!invoices.length)throw Error('O conjunto precisa de uma nota válida para o faturamento.');
+ const quantity=invoices.reduce((n:bigint,x:any)=>n+decimal(x.quantityMwh),0n),amount=invoices.reduce((n:bigint,x:any)=>n+decimal(x.amount),0n);
+ return {...p,invoices,excludedInvoices:p.invoices.filter((n:any)=>targets.includes(n.documentId)),quantityMwh:fixed(quantity),amount:money(amount),pricePerMwh:fixed((amount*1000000n+quantity/2n)/quantity,6)};
+}
+
 /** Reuse the established single-invoice rules independently for every source.
  * The group's attestation is bound to its complete signature, never its first NF. */
 export function supplierInvoiceSetDraft(c:any,single:(context:any)=>any,parse:(v:any)=>any){
- const p=c.supplierInvoiceProposal;if(!p?.setVersion)return null;
+ let p=c.supplierInvoiceProposal;if(!p?.setVersion)return null;const original=p;
  const requirements:any[]=[],consumedCostSources:any[]=[],differences:string[]=[];
  const need=(code:string,message:string,section='supply')=>{if(!requirements.some(r=>r.code===code&&r.message===message))requirements.push({code,message,section});};
  let allocation=c.manualOverrides?.supplierInvoiceAllocation;
  try{if(allocation)allocation=parse(allocation);}catch{allocation=null;need('SUPPLIER_INVOICE_REVIEW','A confirmação anterior é inválida; confira o conjunto atual.');}
  if(allocation?.invoiceTaxes?.some((x:any)=>!p.invoices.some((n:any)=>n.documentId===x.documentId&&n.fileHash===x.fileHash))){allocation=null;need('SUPPLIER_INVOICE_REVIEW','Uma confirmação fiscal não pertence ao conjunto atual.');}
  const confirmed=!!c.manualAuthor&&(allocation?.invoiceSetHash===p.setHash||p.coverageCompatibleSetHashes?.includes(allocation?.invoiceSetHash))&&allocation.documentId===p.documentId&&allocation.fileHash===p.fileHash;
+ if(confirmed&&allocation.invoiceDisposition){try{p=reviewedSupplierInvoiceSet(p,allocation);differences.push('Finalidade das notas confirmada pelo operador: '+allocation.invoiceDisposition.map((x:any)=>x.documentId+' · '+x.kind+(x.replacesDocumentId?' substitui '+x.replacesDocumentId:'')).join('; ')+'. Originais preservados; notas substituídas não foram somadas.');}catch(e){need('SUPPLIER_INVOICE_SET_CONFLICT',e instanceof Error?e.message:'Confira a finalidade das notas.');}}
  if(!confirmed)need('SUPPLIER_INVOICE_COVERAGE',`As ${p.invoices.length} notas já estão preenchidas. Confirme se o conjunto cobre o faturamento ou se existe compra adicional.`);
  if(c.manualOverrides?.supplierSettlement||c.manualOverrides?.supplierPricePerMwh!==undefined)need('SUPPLIER_MANUAL_ALLOCATION_REVIEW','Há uma alocação manual anterior. Confira o conjunto antes de substituir a proposta manual.');
  for(const issue of p.issues??[])need('SUPPLIER_INVOICE_SET_CONFLICT',issue);
@@ -84,6 +98,8 @@ export function supplierInvoiceSetDraft(c:any,single:(context:any)=>any,parse:(v
  const confirmedExtraCostSources:any[]=[];
  for(const item of items){
   const matches=p.sources.filter((s:any)=>typeof item.source==='string'&&item.source.includes(s.documentId)&&item.source.includes(s.fileHash));
+  const excluded=matches.length===1?p.excludedInvoices?.find((n:any)=>n.documentId===matches[0].documentId&&n.fileHash===matches[0].fileHash):null;
+  if(excluded&&item.scenario==='ACL'&&item.effect==='COST'&&!item.supplierIcms&&decimal(item.amount)===decimal(excluded.amount)){consumedCostSources.push({id:item.id,costId:c.cost.id,hash:settlementHash(item)});continue;}
   const found=matches.length===1?p.invoices.find((i:any)=>i.fileHash===matches[0].fileHash||i.fiscalIdentity?.key&&i.fiscalIdentity.key===c.documentedSupplierOptions?.proposals?.find((x:any)=>x.documentId===matches[0].documentId)?.fiscalIdentity?.key):null;
   if(found){
    if(used.has(found.documentId)||item.scenario!=='ACL'||item.effect!=='COST'||item.supplierIcms||decimal(item.amount)!==decimal(found.amount))need('SUPPLIER_INVOICE_COST_CONFLICT','Concilie o lançamento da nota '+found.documentId+' para evitar dupla contagem.','costs');
@@ -95,7 +111,7 @@ export function supplierInvoiceSetDraft(c:any,single:(context:any)=>any,parse:(v
  let difference:null|string=null;
  try{const measured=decimal(c.measurements.consumptionTotal)/1000n;difference=fixed(measured-decimal(p.quantityMwh));differences.push('Notas: '+p.quantityMwh+' MWh; medição: '+fixed(measured)+' MWh; diferença '+difference+' MWh preservada, sem presumir perda ou compra extra.');}catch{need('SUPPLIER_INVOICE_REVIEW','Confira a medição da competência.');}
  return {format:'supplier-invoice-evidence-1',setVersion:1,state:requirements.length?'PENDING':'COMPLETE',requirements,differences,consumedCostSources,confirmedExtraCostSources,memory:null,terms:null,
-  source:{kind:'VERIFIED_INVOICE',documentId:p.documentId,fileHash:p.fileHash,invoiceSetHash:p.setHash,documents:p.sources,invoices:components,...(p.fiscalCopies?.length?{fiscalCopies:p.fiscalCopies}:{}),...(confirmed?{allocation:{...allocation,actor:c.manualAuthor}}:{})},
+  source:{kind:'VERIFIED_INVOICE',documentId:p.documentId,fileHash:p.fileHash,invoiceSetHash:p.setHash,documents:p.sources,invoices:components,reviewInvoices:original.invoices,excludedInvoices:p.excludedInvoices??[],...(p.fiscalCopies?.length?{fiscalCopies:p.fiscalCopies}:{}),...(confirmed?{allocation:{...allocation,actor:c.manualAuthor}}:{})},
   requiresHumanAcceptance:requirements.length>0,financialApproval:false,canPublish:false,
-  supplier:{formulaVersion:'supplier-invoice-evidence-1',contract:null,pricePerMwh:p.pricePerMwh,contractedMwh:p.quantityMwh,regularAmount:p.amount,extraAmount:'0.00',totalAmount:p.amount,taxTreatment:'PER_INVOICE',invoiceComponents:components,volumeDifferenceMwh:difference,requirements:[]}};
+  supplier:{formulaVersion:'supplier-invoice-evidence-1',contract:null,pricePerMwh:p.pricePerMwh,contractedMwh:p.quantityMwh,regularAmount:money(p.invoices.filter((n:any)=>n.purchaseKind!=='EXTRA').reduce((sum:bigint,n:any)=>sum+decimal(n.amount),0n)),extraAmount:money(p.invoices.filter((n:any)=>n.purchaseKind==='EXTRA').reduce((sum:bigint,n:any)=>sum+decimal(n.amount),0n)),totalAmount:p.amount,taxTreatment:'PER_INVOICE',invoiceComponents:components,volumeDifferenceMwh:difference,requirements:[]}};
 }
