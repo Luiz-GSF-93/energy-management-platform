@@ -44,7 +44,7 @@ function preparationDiagnostic(error:unknown){
 /** Executes a persisted intent once. Expired/uncertain writes never become automatic retries. */
 @Injectable()
 export class EvaManualPreparationWorker implements OnModuleInit,OnModuleDestroy{
- private poller=new EvaPoller();private busy=false;private stopped=false;private log=new Logger(EvaManualPreparationWorker.name);
+ private poller=new EvaPoller('PREPARATION');private busy=false;private stopped=false;private log=new Logger(EvaManualPreparationWorker.name);
  constructor(private db:SupabaseService,private queue:EvaManualPreparationQueue,private closing:EvaAssistedClosingService){}
  onModuleInit(){if(this.queue.enabled()&&scheduledWorkEnabled('EVA'))this.poller.start(()=>this.runOnce(),5000,()=>this.log.warn('EVA_MANUAL_QUEUE_PENDING'));}
  onModuleDestroy(){this.stopped=true;this.poller.stop();}

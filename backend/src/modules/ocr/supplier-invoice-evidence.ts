@@ -3,9 +3,15 @@ import {settlementHash} from './documented-supplier-settlement';
 export async function collectSupplierInvoiceEvidence(documents:any[],read:(d:any)=>Promise<{kind:string;proposal:any;reviewProposal?:any}>){
  const kept:any[]=[],proposals:any[]=[],reviewProposals:any[]=[],excluded:any[]=[],observations:string[]=[];
  if(documents.length>10)return {documents,proposals,excluded,selected:null,observations:['Há mais de dez documentos candidatos; confira as notas sem selecionar uma lista parcial.']};
- for(const d of documents){
-  try{const evidence=await read(d);if(evidence.kind==='CONTRACT'){excluded.push({id:d.id,name:d.original_filename,reason:'Conteúdo contratual; não é nota fiscal.'});continue;}kept.push(d);if(evidence.proposal)proposals.push(evidence.proposal);if(evidence.reviewProposal)reviewProposals.push(evidence.reviewProposal);}
-  catch{kept.push(d);observations.push('Nota do fornecedor: extração local exige revisão; sem nova chamada paga.');}
+ // Two read-only sources at a time; preserve document order and await every
+ // result. No OCR submission, write or partial-source selection occurs here.
+ for(let offset=0;offset<documents.length;offset+=2){
+  const batch=documents.slice(offset,offset+2),results=await Promise.allSettled(batch.map(d=>Promise.resolve().then(()=>read(d))));
+  for(let index=0;index<batch.length;index++){
+   const d=batch[index],result=results[index];
+   if(result.status==='rejected'){kept.push(d);observations.push('Nota do fornecedor: extração local exige revisão; sem nova chamada paga.');continue;}
+   const evidence=result.value;if(evidence.kind==='CONTRACT'){excluded.push({id:d.id,name:d.original_filename,reason:'Conteúdo contratual; não é nota fiscal.'});continue;}kept.push(d);if(evidence.proposal)proposals.push(evidence.proposal);if(evidence.reviewProposal)reviewProposals.push(evidence.reviewProposal);
+  }
  }
  const previous=kept.length===1&&proposals.length===1?proposals[0]:supplierInvoiceSet(kept,proposals);
  const copies=reviewProposals.filter(p=>p.requiresUnitConfirmation===true&&p.fiscalIdentity?.kind==='NFE_ACCESS_KEY'&&proposals.some(n=>n.fiscalIdentity?.kind==='NFE_ACCESS_KEY'&&n.fiscalIdentity.key===p.fiscalIdentity.key&&supplierInvoiceCopiesAgree(n,p)));
