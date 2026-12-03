@@ -1,3 +1,5 @@
+import {applyInvoiceFieldReview,invoiceReviewFields,reviewedInvoiceProposalReady} from './invoice-field-review';
+import {documentedInvoiceProposalReady} from './eva-global-model';
 import {withSupplierInvoiceContinuation} from './supplier-invoice-evidence';
 import {validatedCceeCostHistory} from './ccee-validated-cost-history';
 import {commercialClosingHistory} from './commercial-closing-history';
@@ -72,6 +74,9 @@ export class CalculationAutofillService{
   let restored:any=null;
   if(manual===undefined)restored=await this.savedCommercial({unit,month},c.document,u.customer_id,t);
   c.manualOverrides=manual??restored?.values??{};c.manualAuthor=manual?t.userId:restored?.author??null;
+  const sourceFields=invoiceReviewFields(c.layout);
+  if(c.manualOverrides.invoiceReview){try{c=applyInvoiceFieldReview(c,c.manualOverrides.invoiceReview,c.manualAuthor);c.proposalReady=c.proposalReady||documentedInvoiceProposalReady(c.source.raw,c.layout,c.originalIdentity)||reviewedInvoiceProposalReady(c);}catch(e){throw new ConflictException(e instanceof Error?e.message:'Confira a correção dos campos.');}}
+  c.invoiceReviewFields=sourceFields;
   if(cceeEstimateEnabled()){
    if(c.manualOverrides.cceeEstimate)c.cceeEstimate=operatorCceeEstimate(c.manualOverrides.cceeEstimate,c.manualAuthor,c.month,c.cost?.costs?.items??[],c.cost?.costs?.noCosts===true);
    else {
@@ -132,7 +137,7 @@ export class CalculationAutofillService{
   const token=autofillHash({basis,actor:t.userId,plan,resolution:c.token});
   return {available:true as const,unit,month,documentId:c.document.id,sourceHash:c.document.file_hash,basis,token,c,plan};
  }
- private output(c:Awaited<ReturnType<CalculationAutofillService['context']>>,t:TenantContext){if(!c.available)return {enabled:true,available:false,percent:0,canPrepare:false,observations:[c.observation],unitId:c.unit,month:c.month};return {enabled:true,available:true,unitId:c.unit,customerId:c.c.unit.customer_id,month:c.month,documentId:c.documentId,sourceHash:c.sourceHash,basis:c.basis,token:c.token,canPrepare:this.canWrite(t),...c.plan};}
+ private output(c:Awaited<ReturnType<CalculationAutofillService['context']>>,t:TenantContext){if(!c.available)return {enabled:true,available:false,percent:0,canPrepare:false,observations:[c.observation],unitId:c.unit,month:c.month};return {enabled:true,available:true,unitId:c.unit,customerId:c.c.unit.customer_id,month:c.month,documentId:c.documentId,sourceHash:c.sourceHash,basis:c.basis,token:c.token,canPrepare:this.canWrite(t),invoiceReviewFields:c.c.invoiceReviewFields,...c.plan};}
  async assertOfficialFlagReferences(report:any,t:TenantContext){
   if(!this.officialFlags)return;if(report?.organizationId!==t.organizationId||!Array.isArray(report.units))throw new ConflictException('Referência oficial fora da organização.');
   const current=await this.officialFlags.reference(t.organizationId,report.month);

@@ -12,6 +12,25 @@ export function cpflTaxRepeatSignature(block:Block,anchor=false):string|null{
  const labels=header.map(c=>norm(c.value.text));
  if(labels[0]!=='Tributo'||labels[1]!=='Base de Cálc. (R$)'||labels[2]!=='Alíquota (%)'||labels[3]!=='Valor (R$)')return null;
  const cols=header.map(c=>c.column),values:string[][]=[labels];
+ // A repeated page can merge the three tax labels into one vertical cell.
+ // This is a repeat signature only, never a standalone importable tax table.
+ const joined=rows[1].cells.filter(c=>norm(c.value.text)==='ICMS PIS/PASEP COFINS');
+ if(!anchor&&joined.length===1){
+  const label=joined[0];
+  if(!clean(label)||label.rowSpan!==3||label.column+label.columnSpan!==cols[1]||label.column>cols[0])return null;
+  for(let i=1;i<4;i++){
+   const numeric=rows[i].cells.filter(c=>c!==label&&c.value.text.trim());
+   if(numeric.length!==3)return null;
+   const row=[['ICMS','PIS/PASEP','COFINS'][i-1]];
+   for(const column of cols.slice(1)){
+    const cells=numeric.filter(c=>c.column===column);
+    if(cells.length!==1||cells[0].columnSpan!==1||cells[0].rowSpan!==1||!clean(cells[0])||!/^\d{1,3}(?:\.\d{3})*,\d{2}$/.test(norm(cells[0].value.text)))return null;
+    row.push(norm(cells[0].value.text));
+   }
+   values.push(row);
+  }
+  return JSON.stringify(values);
+ }
  for(let i=1;i<4;i++){
   const cells=rows[i].cells.filter(c=>c.value.text.trim());
   if(cells.length!==4||cells.some(c=>!clean(c)||c.rowSpan!==1))return null;

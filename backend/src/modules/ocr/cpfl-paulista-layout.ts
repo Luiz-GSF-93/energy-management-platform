@@ -183,6 +183,23 @@ function extractCpflOnly(raw:any){
    }
   }
  }
+ // The provider sometimes joins a voltage line to the flag in a key/value
+ // region. Extract only the exact flag substring with its original span.
+ if(!blocks.some(b=>b.kind==='FLAGS_GD')){
+  const candidates:Block[]=[];
+  pairs.forEach((pair,index)=>{
+   if(norm(pair.key?.content)!=='BANDEIRAS TARIFARIAS')return;
+   const value=pair.value,content=text(value?.content),spans=list(value?.spans);
+   if(spans.length!==1||text(raw.content).slice(spans[0].offset,spans[0].offset+spans[0].length)!==content)return;
+   const found=[...content.matchAll(/(?:^|\n)(Verde|Amarela|Vermelha(?:\s+Patamar)?\s+[12])\s+(\d{1,2})\s+Dias(?=\s*$|\n)/gi)];
+   if(found.length!==1)return;
+   const match=found[0],part=match[0].replace(/^\n/,''),offset=spans[0].offset+match.index!+(match[0].startsWith('\n')?1:0);
+   const field=electricalField(raw,{content:part,spans:[{offset,length:part.length}],boundingRegions:value.boundingRegions});
+   if(field.issues.includes('UNVERIFIED_SOURCE'))return;
+   candidates.push({kind:'FLAGS_GD',label:'Bandeira tarifária — campo impresso',source:'keyValuePairs['+index+'].flagPanel',rows:[{index:0,cells:[{column:0,columnSpan:1,rowSpan:1,value:field}]}]});
+  });
+  if(candidates.length===1)blocks.push(candidates[0]);
+ }
  const totals=operations.filter(r=>r.component==='TOTAL_A_PAGAR'&&r.fields.amount?.decimal);
  if(totals.length===1)for(const r of operations){if(!r.fields.description?.text.trim()&&r.fields.amount?.decimal===totals[0].fields.amount.decimal&&Object.entries(r.fields).every(([k,v])=>k==='amount'||!v.text.trim())){r.component='UNLABELLED_TOTAL_REPEAT';r.role='INFORMATION';r.issues=r.issues.filter(i=>i!=='UNMAPPED_COMPONENT');r.issues.push('REPEATED_TOTAL_NOT_ADDED');}}
  if(!operations.length)issues.push('OPERATIONS_NOT_MAPPED');

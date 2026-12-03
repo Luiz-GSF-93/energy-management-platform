@@ -36,6 +36,7 @@ export function globalModelLayout(raw:any){
  const operations=layout.operations.map(row=>{
   const label=String(row.fields.description?.text??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
   const amount=row.fields.amount?.decimal;
+  if(sourceEnabled&&layout.layoutId==='cpfl-paulista-a'&&row.role==='UNKNOWN'&&row.component==='OTHER'&&label==='RESSARCIMENTO DISE'&&typeof amount==='string'&&/^-\d+(?:\.\d{1,2})?$/.test(amount)&&[row.fields.description,row.fields.amount].every(f=>globalFieldEvidence(raw,f).filled))return {...row,component:'REFUND',role:'CREDIT' as const,issues:row.issues.filter(i=>i!=='UNMAPPED_COMPONENT')};
   // CPFL also prints these charge labels without the historical USD prefix.
   // Classify only a verified, positive charge for this exact competence.
   const labelCharge=/^(?:ADICIONAL BAND(?:EIRA)? (AMARELA|VERMELHA(?: [12])?)|CONSUMO REATIVO EXC) (PONTA|FPONTA) ((?:JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)\/\d{2}(?:\d{2})?)$/.exec(label);

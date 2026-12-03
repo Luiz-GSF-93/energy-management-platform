@@ -1,9 +1,10 @@
 export type GuidedQuestion={key:string;unitId:string;section:string;code:string;unitName?:string;messages:string[];label:string;parts?:GuidedQuestion[];suggestions:{label:string;value:unknown;source:string}[]};
-const sections:Record<string,string>={costs:'custos da competência',monthly:'medições da fatura',library:'tarifas e tributos ACR',parameters:'tarifas e tributos',supply:'nota e condições do fornecedor',management:'honorários',distributor:'identificação da unidade',source:'fontes pendentes'};
+const sections:Record<string,string>={invoice:'rubricas e impostos da fatura',costs:'custos da competência',monthly:'medições da fatura',library:'tarifas e tributos ACR',parameters:'tarifas e tributos',supply:'nota e condições do fornecedor',management:'honorários',distributor:'identificação da unidade',source:'fontes pendentes'};
 export function guidedQuestions(report:any):GuidedQuestion[]{
  if(!report||!Array.isArray(report.units)||report.approvalEligible&&!(report.preparationPolicy?.reservations??[]).some((r:any)=>['CCEE_COVERAGE','CCEE_ESTIMATE_REVIEW','SUPPLIER_INVOICE_COVERAGE','SUPPLIER_INVOICE_TAX'].includes(r.code)))return [];
  const roots=new Map<string,GuidedQuestion>();
  const add=(unit:any,section:string,code:string,message:string)=>{
+  if(/Conciliação da fatura|Resumo de impostos não conciliado|Quantidade, tarifa e valor divergem|rubricas não conciliam/i.test(message))section='invoice';
   const key=unit.id+':'+(['CCEE_ESTIMATE_REVIEW','CCEE_COVERAGE'].includes(code)?code:section),old=roots.get(key);
   if(old){if(!old.messages.includes(message))old.messages.push(message);return;}
   const pattern=section==='costs'?/^costs:|^supplier:tax/:section==='monthly'?/^consumption|^demand|^reactive/:section==='supply'?/^supplier:/:section==='management'?/^fee:/:/^tariff:|^tax:|^acr:/;

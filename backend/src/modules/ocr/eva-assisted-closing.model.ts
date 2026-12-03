@@ -63,6 +63,7 @@ export function assistedClosingReport(org:string,customer:string,month:string,en
   // of charges already in the invoice, never another input to financial sums.
   row.wasteIndicators=clientPublishedInsight({financial:{},retained:e.comparative?.retained??[]}).indicators;
   row.sources.identityState=c?.originalIdentity?.state??null;
+  if(c?.invoiceFieldReview){row.sources.invoiceFieldReview=c.invoiceFieldReview;add('Correção de campos da fatura conferida pelo operador: '+c.invoiceFieldReview.reason+'. Original, confiança OCR e histórico preservados.');}
   if(c?.supplierInvoiceAllocationReview)row.sources.supplierInvoiceReview=c.supplierInvoiceAllocationReview;
   if(c?.documentedFinancialEvidence?.ready&&(c.documentedFinancialEvidence.corroboratedCredits?.length||c.documentedFinancialEvidence.unusedRateReservations?.length))row.sources.documentedFinancialEvidence=c.documentedFinancialEvidence;
   if(c?.originalIdentity?.reservations?.length){row.sources.identityReservations=c.originalIdentity.reservations;for(const reason of c.originalIdentity.reservations){add(reason);policyReservations.push({unitId:e.unitId,code:'SAME_CNPJ_ROOT',message:reason});}}
