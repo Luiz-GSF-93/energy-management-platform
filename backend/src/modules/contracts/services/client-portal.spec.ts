@@ -2,18 +2,54 @@ import {FinancialSettlementsService} from './financial-settlements.service';
 import {reviewDigest} from './review-snapshots.service';
 import {PERMISSIONS as P} from '../../../common/constants/permissions';
 import {PortalPreparedService} from '../../portal-prepared/portal-prepared.service';
+import {portalPreparationContext} from '../../../common/services/portal-preparation-context';
 const org='org',customer='c355d5a0-e672-4110-ac17-05c4ce734df7',period={from:'2026-08',to:'2026-08'};
 const tenant={organizationId:org,userId:'actor',role:'consulta',roleId:'role',email:'',permissions:[P.DOCUMENTS_REPORTS_VIEW]};
 const member={organization_id:org,user_id:'actor',role_id:'role',status:'active',affiliation_type:'external',exclusive_customer_id:customer,roles:{id:'role',name:'consulta',scope:'organization',organization_id:org,permissions:[P.DOCUMENTS_REPORTS_VIEW]}};
 function fixture(options:any={}){
- const financial={status:'AVAILABLE',acr:'41944.00',aclBeforeFees:'36142.79',totalFees:'1600.00',aclAfterFees:'37742.79',savingsBeforeFees:'5801.21',savingsAfterFees:'4201.21',units:[{id:'u',name:'Bonfim'}]};
+ const unit={id:'u',name:'Bonfim',acr:'41944.00',aclBeforeFees:'36142.79',totalFees:'1600.00',aclAfterFees:'37742.79',savingsAfterFees:'4201.21'};
+ const financial={...unit,status:'AVAILABLE',savingsBeforeFees:'5801.21',units:[unit]};
  const payload={formatVersion:'financial-settlement-1.0',sources:{organizationId:org,customerId:customer,month:'2026-08',tables:{customers:[{id:customer,company_name:'Cenourão'}]}},financial,reservations:['INTERNAL OCR/CNPJ audit']};
  const rows:any[]=[{organization_id:org,customer_id:customer,consumer_unit_id:'u',month:'2026-08-01',version_number:2,status:'PUBLISHED',validation_status:'VALIDATED',financial_format:'financial-settlement-1.0',financial_group_id:'group',financial_hash:reviewDigest(payload),financial_payload:payload,financial_reservations:payload.reservations,approved_at:'2026-10-02T15:14:34Z',published_at:'2026-10-02T15:14:52Z',published_by:'manager',publication_note:'INTERNAL publication note'}];
  let members=0;const filters:any[]=[];
- const db={getClient:()=>({from:(table:string)=>{const conditions:any[]=[];const q:any={};for(const m of ['select','order','limit'])q[m]=()=>q;for(const m of ['eq','is','gte','lte'])q[m]=(k:string,v:any)=>{conditions.push([m,k,v]);filters.push([table,m,k,v]);return q;};q.maybeSingle=async()=>({error:null,data:table==='organization_members'?{...member,...options.member,...(++members>1?options.changedMember:{} )}:table==='customers'?{id:customer,organization_id:org,status:'ACTIVE',...options.customer}:null});q.then=(resolve:any)=>Promise.resolve({error:null,data:rows.filter(r=>conditions.every(([m,k,v])=>m==='gte'?r[k]>=v:m==='lte'?r[k]<=v:r[k]===v))}).then(resolve);return q;}})};
+ const db={getClient:()=>({rpc:options.rpc,from:(table:string)=>{const conditions:any[]=[];const q:any={};for(const m of ['select','order','limit'])q[m]=()=>q;for(const m of ['eq','is','gte','lte'])q[m]=(k:string,v:any)=>{conditions.push([m,k,v]);filters.push([table,m,k,v]);return q;};q.maybeSingle=async()=>({error:null,data:table==='organization_members'?{...member,...options.member,...(++members>1?options.changedMember:{} )}:table==='customers'?{id:customer,organization_id:org,status:'ACTIVE',...options.customer}:null});q.then=(resolve:any)=>Promise.resolve({error:null,data:rows.filter(r=>conditions.every(([m,k,v])=>m==='gte'?r[k]>=v:m==='lte'?r[k]<=v:r[k]===v))}).then(resolve);return q;}})};
  const licenses={requireEntitlement:jest.fn(async()=>{if(options.licenseDenied)throw Error('Licence denied');})};return {service:new FinancialSettlementsService(db as any,licenses as any,options.prepared),filters,licenses};
 }
 describe('client published financial portal',()=>{
+ it('stores only safe unit facts alongside annual snapshots built by the worker',async()=>{
+  const scope={enabled:true,organizationId:org,userId:tenant.userId,roleId:tenant.roleId,revision:'a'.repeat(32),customerId:customer,units:[{id:'u',name:'Bonfim'}],customers:[{id:customer}],allUnits:true};
+  const t={...tenant,portalCustomerScope:scope} as any,annual={from:'2026-01',to:'2026-12'};
+  const prepared={register:jest.fn(),enabled:()=>false};
+  const {service}=fixture({prepared,rpc:async()=>({data:scope})});
+  const build=prepared.register.mock.calls[0][1];
+  const stored=await portalPreparationContext.run(true,()=>build(t,annual));
+  expect(stored.preparedUnitFacts).toEqual({group:[{id:'u',name:'Bonfim',acr:'41944.00',aclBeforeFees:'36142.79',totalFees:'1600.00',aclAfterFees:'37742.79',savingsAfterFees:'4201.21'}]});
+  expect(JSON.stringify(stored.preparedUnitFacts)).not.toMatch(/INTERNAL|sources|payload/);
+  expect(await service.portalFinancial(annual,t)).not.toHaveProperty('preparedUnitFacts');
+ });
+ it('projects authorized unit reports from durable financial facts without starting per-filter jobs',async()=>{
+  const annual={from:'2026-01',to:'2026-12'};
+  const snapshot=await fixture().service.portalFinancial(annual,tenant);
+  const row=snapshot.rows[0];
+  const units=Array.from({length:100},(_,i)=>({id:`unit-${i}`,name:`Unidade ${i}`}));
+  const facts=units.map((unit,i)=>({...unit,acr:`${1000+i}.00`,aclBeforeFees:'700.00',totalFees:'50.00',aclAfterFees:'750.00',savingsAfterFees:`${250+i}.00`}));
+  const payload={...snapshot,rows:[{...row,units}],preparedUnitFacts:{[row.id]:facts}};
+  const rpc=jest.fn().mockResolvedValue({data:{state:'READY',format:'portal-prepared/1',payload,revision:5}});
+  const prepared=new PortalPreparedService({getClient:()=>({rpc})} as any);
+  jest.spyOn(prepared,'enabled').mockReturnValue(true);
+  const t={...tenant,portalCustomerScope:{customerId:customer,units}} as any;
+  const {service}=fixture({prepared});
+  const reports=await Promise.all(units.map(unit=>service.portalFinancial({...period,unitIds:unit.id},t)));
+  expect(reports.map(report=>report.totals?.savingsAfterFees)).toEqual(facts.map(fact=>fact.savingsAfterFees));
+  expect(reports[0]).toMatchObject({publicationCount:1,unitMonthCount:1,rows:[{units:[units[0]]}],selectionCoverage:{expectedUnits:1,months:[{month:'2026-08',coveredUnits:1,expectedUnits:1}]}});
+  expect(reports.every(report=>!('preparedUnitFacts' in report))).toBe(true);
+  expect(rpc).toHaveBeenCalledTimes(100);
+  expect(rpc.mock.calls.every(([name,args])=>name==='portal_prepared_view'&&JSON.stringify(args.p_query)===JSON.stringify(annual))).toBe(true);
+  expect(await service.portalFinancial(annual,t)).not.toHaveProperty('preparedUnitFacts');
+  await expect(service.portalFinancial({...period,unitIds:'foreign'},t)).rejects.toMatchObject({status:403});
+  rpc.mockResolvedValue({error:{code:'42501'}});
+  await expect(service.portalFinancial({...period,unitIds:units[0].id},t)).rejects.toMatchObject({status:403});
+ });
  it('reuses a prepared view for the same authorized units when selecting months',async()=>{
   const annual={from:'2026-01',to:'2026-12'},input={from:'2026-07',to:'2026-09',unitIds:'u'};
   const stored=await fixture().service.portalFinancial(annual,tenant);

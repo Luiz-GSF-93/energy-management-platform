@@ -1,10 +1,11 @@
 import {PortalPreparedService} from '../../portal-prepared/portal-prepared.service';
 import {preparedQuery} from '../../portal-prepared/portal-prepared.model';
+import {portalPreparationContext} from '../../../common/services/portal-preparation-context';
 import {aggregate,cents} from './published-financial-summary';
 import {consolidatePublishedComposition} from '../../portal-insights/portal-composition-summary';
 import {normalizePublishedDetail} from '../../portal-insights/portal-legacy-detail';
 import {clientPublishedInsight} from '../../portal-insights/portal-insights.model';
-import {resolvePortalUnits} from '../../../common/services/portal-selected-units';
+import {resolvePortalUnits,selectedPortalUnits} from '../../../common/services/portal-selected-units';
 import {evaPublication,latestPublications,publicFinancialCharts} from './eva-approved-publications';
 import {financialAnalytics,compareFinancialAnalytics} from './financial-analytics';
 import {Optional,Injectable,BadRequestException,ConflictException,ForbiddenException,InternalServerErrorException,NotFoundException,ServiceUnavailableException,UnauthorizedException} from '@nestjs/common';
@@ -24,6 +25,10 @@ import {customerFinancialPreview} from './customer-financial-preview';
 import {adjustedContracts} from './fee-adjustment';
 import {reviewDigest} from './review-snapshots.service';
 import {feeCents,feeMoney} from './management-fee';
+type PreparedFinancialUnit={id:string;name:string;acr:string;aclBeforeFees:string;totalFees:string;aclAfterFees:string;savingsAfterFees:string};
+type PortalFinancialCoverage={expectedUnits:number;months:{month:string;coveredUnits:number;expectedUnits:number}[]};
+const portalFinancialDisclosure='Somente a última versão publicada de cada mês do seu cliente. Meses sem publicação não representam custo zero. Publicações com ressalvas exigem consulta à equipe de gestão sobre as condições desta versão.';
+const portalFinancialSelectionDisclosure=' Recorte das unidades selecionadas; somas incluem apenas parcelas publicadas. Confira a cobertura por mês.';
 @Injectable()
 export class FinancialSettlementsService {
  constructor(private db:SupabaseService,private licenses:LicensesService,@Optional() private prepared?:PortalPreparedService){prepared?.register('financial',(t,q)=>this.portalFinancialLive(q as any,t));}
@@ -113,7 +118,11 @@ export class FinancialSettlementsService {
   const unscoped=includeEva&&this.evaEnabled(portal)?latestPublications([...publications,...await this.evaPublications(d,t,portal)]):publications;
   const visible=portal&&t.portalCustomerScope?unscoped.map(p=>portalPublicationUnits(p,t.portalCustomerScope!.units.map(u=>u.id))).filter(Boolean):unscoped;
   const selected=unitIds?visible.map(p=>portalPublicationUnits(p,unitIds)).filter(Boolean):visible;
-  const summary=publishedFinancialSummary(t.organizationId,d,selected);return {...summary,charts:publicFinancialCharts(summary)};
+  const summary=publishedFinancialSummary(t.organizationId,d,selected);
+  const annual=d.from.endsWith('-01')&&d.to===`${d.from.slice(0,4)}-12`;
+  const preparedUnitFacts:Record<string,PreparedFinancialUnit[]>|undefined=portal&&t.portalCustomerScope&&!unitIds&&annual&&portalPreparationContext.getStore()
+   ?Object.fromEntries(selected.map(p=>[p.meta.id,p.financial.units.map(({id,name,acr,aclBeforeFees,totalFees,aclAfterFees,savingsAfterFees}:PreparedFinancialUnit)=>({id,name,acr,aclBeforeFees,totalFees,aclAfterFees,savingsAfterFees}))])):undefined;
+  return {...summary,charts:publicFinancialCharts(summary),...(preparedUnitFacts?{preparedUnitFacts}:{})};
  }
  private async legacyReports(input:FinancialAnalyticsQueryDto,t:TenantContext){
   await this.allowed(t,P.DOCUMENTS_REPORTS_VIEW);
@@ -205,36 +214,73 @@ export class FinancialSettlementsService {
   const query=preparedQuery('financial',{...input});
   const {from,to}=query,year=from.slice(0,4);
   const annual={...query,from:`${year}-01`,to:`${year}-12`};
+  const scope=t.portalCustomerScope;
+  if(scope&&query.unitIds&&to.startsWith(year)){
+   const units=selectedPortalUnits(query.unitIds,scope.units.map(({id})=>id))!;
+   if(units.length<scope.units.length){
+    const fullPeriod={from:annual.from,to:annual.to};
+    try{
+     const full=await this.prepared.serve(t,'financial',fullPeriod,()=>this.portalFinancialLive(fullPeriod,t)) as Awaited<ReturnType<FinancialSettlementsService['portalFinancialLive']>>;
+     if(full.organizationId!==t.organizationId||full.customerId!==scope.customerId||full.period.from!==fullPeriod.from||full.period.to!==fullPeriod.to)throw new ForbiddenException('O vínculo mudou durante a consulta.');
+     if(full.preparedUnitFacts)return this.limitPreparedFinancialPeriod(full,from,to,units);
+    }catch(error){if(!this.preparedFinancialPending(error))throw error;}
+   }
+  }
   if(to.startsWith(year)&&(from!==annual.from||to!==annual.to)){
    try{
     // The prepared read checks the current grant for the same unit selection.
     const snapshot=await this.prepared.serve(t,'financial',annual,()=>this.portalFinancialLive(annual,t)) as Awaited<ReturnType<FinancialSettlementsService['portalFinancialLive']>>;
     return this.limitPreparedFinancialPeriod(snapshot,from,to);
-   }catch(error){
-    if(!(error instanceof ServiceUnavailableException)||typeof error.getResponse()!=='object'||(error.getResponse() as {code?:string}).code!=='PORTAL_VIEW_PREPARING')throw error;
-   }
+   }catch(error){if(!this.preparedFinancialPending(error))throw error;}
   }
-  return this.prepared.serve(t,'financial',query,()=>this.portalFinancialLive(input,t));
+  const snapshot=await this.prepared.serve(t,'financial',query,()=>this.portalFinancialLive(input,t)) as Awaited<ReturnType<FinancialSettlementsService['portalFinancialLive']>>;
+  const {preparedUnitFacts,...publicView}=snapshot;
+  return publicView;
  }
- private limitPreparedFinancialPeriod(snapshot:Awaited<ReturnType<FinancialSettlementsService['portalFinancialLive']>>,from:string,to:string){
+ private preparedFinancialPending(error:unknown){
+  if(!(error instanceof ServiceUnavailableException))return false;
+  const response=error.getResponse();return typeof response==='object'&&(response as {code?:string}).code==='PORTAL_VIEW_PREPARING';
+ }
+ private limitPreparedFinancialPeriod(snapshot:Awaited<ReturnType<FinancialSettlementsService['portalFinancialLive']>>,from:string,to:string,selectedUnits?:string[]){
   const inPeriod=({month}:{month:string})=>month>=from&&month<=to;
-  const rows=snapshot.rows.filter(inPeriod),months=snapshot.months.filter(inPeriod);
-  const selectionCoverage='selectionCoverage' in snapshot&&snapshot.selectionCoverage;
-  return {...snapshot,
+  const {preparedUnitFacts,...publicView}=snapshot;
+  let rows=snapshot.rows.filter(inPeriod),months=snapshot.months.filter(inPeriod);
+  let selectionCoverage=snapshot.selectionCoverage;
+  if(selectedUnits){
+   rows=rows.flatMap(row=>{
+    const facts=preparedUnitFacts?.[row.id];
+    const factIds=new Set(facts?.map(fact=>fact.id));
+    if(!facts||factIds.size!==facts.length||facts.length!==row.units.length||!row.units.every(({id}:{id:string})=>factIds.has(id)))throw new InternalServerErrorException('Valores preparados da unidade indisponíveis.');
+    const projection=portalPublicationUnits({financial:{units:facts}},selectedUnits);
+    if(!projection)return [];
+    const {units,status,...amounts}=projection.financial;
+    return [{...row,amounts,units:units.map(({id,name}:PreparedFinancialUnit)=>({id,name}))}];
+   });
+   months=months.map(month=>{
+    const monthly=rows.filter(row=>row.month===month.month);
+    return {...month,publicationCount:monthly.length,totals:aggregate(monthly.map(row=>row.amounts))};
+   });
+   selectionCoverage=this.portalFinancialCoverage(rows,months,selectedUnits);
+  }
+  return {...publicView,
    period:{...snapshot.period,from,to},rows,months,charts:publicFinancialCharts({months}),
    publicationCount:rows.length,customerCount:new Set(rows.map(row=>row.customerId)).size,
    unitMonthCount:rows.reduce((total,row)=>total+row.units.length,0),totals:aggregate(rows.map(row=>row.amounts)),
+   ...(selectedUnits?{coverage:'LATEST_PUBLISHED_UNIT_MONTH',disclosure:portalFinancialDisclosure+portalFinancialSelectionDisclosure}:{}),
    ...(selectionCoverage?{selectionCoverage:{...selectionCoverage,months:selectionCoverage.months.filter(inPeriod)}}:{})};
  }
- private async portalFinancialLive(input:PortalFinancialQueryDto,t:TenantContext){
+ private portalFinancialCoverage(rows:ReturnType<FinancialSettlementsService['clientProjection']>['rows'],months:{month:string}[],units:string[]):PortalFinancialCoverage{
+  return {expectedUnits:units.length,months:months.map(({month})=>({month,coveredUnits:new Set(rows.filter(row=>row.month===month).flatMap(row=>row.units.map(({id}:{id:string})=>id))).size,expectedUnits:units.length}))};
+ }
+ private async portalFinancialLive(input:PortalFinancialQueryDto,t:TenantContext):Promise<ReturnType<FinancialSettlementsService['clientProjection']>&{preparedUnitFacts?:Record<string,PreparedFinancialUnit[]>;selectionCoverage?:PortalFinancialCoverage}>{
   const customerId=await this.portalCustomer(t),d=await validateWriteDto(PortalFinancialQueryDto,input);
   const unitIds=await resolvePortalUnits(this.client(),t,d.unitIds);
-  const result=await this.publishedRead({...d,customerId},t,true,true,unitIds);
+  const {preparedUnitFacts,...result}=await this.publishedRead({...d,customerId},t,true,true,unitIds);
   if(await this.portalCustomer(t)!==customerId)throw new ForbiddenException('O vínculo mudou durante a consulta. Atualize o portal.');
   const projected=this.clientProjection(result,customerId);
-  const selectionCoverage=unitIds?{expectedUnits:unitIds.length,months:projected.months.map(m=>({month:m.month,coveredUnits:new Set(projected.rows.filter(r=>r.month===m.month).flatMap(r=>r.units.map((u:any)=>u.id))).size,expectedUnits:unitIds.length}))}:null;
-  if(selectionCoverage)return {...projected,selectionCoverage,disclosure:projected.disclosure+' Recorte das unidades selecionadas; somas incluem apenas parcelas publicadas. Confira a cobertura por mês.'};
-  return t.portalCustomerScope?{...projected,coverage:'LATEST_PUBLISHED_AUTHORIZED_UNITS',disclosure:projected.disclosure+' Totais e gráficos consideram somente as unidades autorizadas para este acesso.'}:projected;
+  const selectionCoverage=unitIds?this.portalFinancialCoverage(projected.rows,projected.months,unitIds):null;
+  if(selectionCoverage)return {...projected,selectionCoverage,disclosure:projected.disclosure+portalFinancialSelectionDisclosure};
+  return t.portalCustomerScope?{...projected,coverage:'LATEST_PUBLISHED_AUTHORIZED_UNITS',disclosure:projected.disclosure+' Totais e gráficos consideram somente as unidades autorizadas para este acesso.',...(preparedUnitFacts?{preparedUnitFacts}:{})}:projected;
  }
  async portalPreview(input:PublishedFinancialQueryDto,t:TenantContext){
   if(!['admin_org','gestor'].includes(t.role)&&t.accessMode!=='platform_operation')throw new ForbiddenException('A prévia do portal exige gestor ou administrador.');
@@ -245,7 +291,7 @@ export class FinancialSettlementsService {
  }
  private clientProjection(result:ReturnType<typeof publishedFinancialSummary>,customerId:string){
   // Deliberately project published figures only; never expose OCR, captured tables or internal notes.
-  return {...result,charts:publicFinancialCharts(result),audience:'client',customerId,disclosure:'Somente a última versão publicada de cada mês do seu cliente. Meses sem publicação não representam custo zero. Publicações com ressalvas exigem consulta à equipe de gestão sobre as condições desta versão.',rows:result.rows.map(row=>({id:row.id,customerId:row.customerId,customerName:row.customerName,month:row.month,version:row.version,publishedAt:row.publishedAt,payloadHash:row.payloadHash,units:row.units,amounts:row.amounts,origin:row.origin,publicationNote:'',reservations:row.reservations.length?[row.origin==='EVA_APPROVED'?'Comparação estimada aprovada e disponibilizada pela equipe de gestão. Consulte a equipe sobre as hipóteses e referências utilizadas.':'Resultado publicado com ressalvas. Consulte sua equipe de gestão para conhecer as condições desta versão.']:[]}))};
+  return {...result,charts:publicFinancialCharts(result),audience:'client',customerId,disclosure:portalFinancialDisclosure,rows:result.rows.map(row=>({id:row.id,customerId:row.customerId,customerName:row.customerName,month:row.month,version:row.version,publishedAt:row.publishedAt,payloadHash:row.payloadHash,units:row.units,amounts:row.amounts,origin:row.origin,publicationNote:'',reservations:row.reservations.length?[row.origin==='EVA_APPROVED'?'Comparação estimada aprovada e disponibilizada pela equipe de gestão. Consulte a equipe sobre as hipóteses e referências utilizadas.':'Resultado publicado com ressalvas. Consulte sua equipe de gestão para conhecer as condições desta versão.']:[]}))};
  }
  async prepare(input:PrepareFinancialSettlementDto,t:TenantContext){
   await this.allowed(t,P.ORGANIZATION_CONTRACTS_CREATE);const d=await validateWriteDto(PrepareFinancialSettlementDto,input);const u=await this.unit(d.consumerUnitId,t);
