@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node dist/main.js",
     "start:eva-worker": "node dist/main.worker.js",
+    "start:portal-worker": "node dist/main.portal-worker.js",
     "dev": "nest start --watch",
     "build": "nest build",
     "test": "jest",

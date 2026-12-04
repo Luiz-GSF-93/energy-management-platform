@@ -1,3 +1,4 @@
+import {portalPreparationContext,expandPreparedComponents} from '../../common/services/portal-preparation-context';
 import {normalizePublishedDetail} from './portal-legacy-detail';
 import {clientPublishedInsight} from './portal-insights.model';
 import {reviewDigest} from '../contracts/services/review-snapshots.service';
@@ -42,4 +43,19 @@ describe('published historical TE in the monthly price chart',()=>{
  });
  it('supports BRL/MWh source tariffs while keeping quantities in kWh',()=>{const f=priceFixture();f.legacyPayload.preparations.unit.tariffPreview.lines.forEach((l:any)=>{l.measure='BRL_MWH';l.rate=l.timeBand==='PEAK'?'400':'250';});f.legacyHash=reviewDigest(f.legacyPayload);expect(clientPublishedInsight(normalizePublishedDetail(f,'org'),true).prices.acrNet).toBe('265.00');});
  it('rejects a different customer or month even when TE cells are present',()=>{const f=priceFixture();expect(()=>normalizePublishedDetail({...f,customerId:'foreign'},'org')).toThrow();expect(()=>normalizePublishedDetail({...f,month:'2026-09'},'org')).toThrow();});
+});
+
+describe('prepared historical group transport',()=>{
+ it('shares one signed payload, retains exact calculation and freezes its nested inputs',()=>{
+  const source=fixture(),rows=expandPreparedComponents([{...source,legacyUnitIds:['unit']}]);
+  expect(rows[0].legacyPayload).toBe(source.legacyPayload);
+  const reference=normalizePublishedDetail(source,'org');
+  portalPreparationContext.run(true,()=>{
+   expect(normalizePublishedDetail(rows[0],'org')).toEqual(reference);
+   expect(Object.isFrozen(source.legacyPayload.preparations.unit)).toBe(true);
+   expect(()=>{source.legacyPayload.financial.units[0].acr='0.00';}).toThrow();
+   expect(()=>normalizePublishedDetail({...rows[0],legacyHash:'bad'},'org')).toThrow();
+  });
+ });
+ it('rejects an unproved unit in a compact group',()=>{expect(()=>expandPreparedComponents([{legacyPayload:fixture().legacyPayload,legacyUnitIds:['foreign']}])).toThrow();});
 });

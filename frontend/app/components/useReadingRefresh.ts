@@ -3,7 +3,8 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 
 /** Only transport/temporary HTTP failures may retain an already authorized view. */
 export function isTemporaryReadingFailure(error:unknown){
- const e=error as {status?:number;name?:string;message?:string}|null;
+ const e=error as {status?:number;code?:string;name?:string;message?:string}|null;
+ if(e?.code==='PORTAL_VIEW_PREPARING')return false; // Publication changed: discard superseded snapshot.
  if(typeof e?.status==='number')return e.status===408||e.status===429||e.status>=500&&e.status<=599;
  return e?.name==='TimeoutError'||e?.name==='TypeError'&&/^(Failed to fetch|NetworkError when attempting to fetch resource\.?|Load failed|fetch failed)$/i.test(e.message??'');
 }

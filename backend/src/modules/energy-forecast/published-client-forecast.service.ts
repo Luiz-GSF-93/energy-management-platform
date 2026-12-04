@@ -1,3 +1,4 @@
+import {PortalPreparedService} from '../portal-prepared/portal-prepared.service';
 import {consolidatedPlanning} from './consolidated-planning';
 import {resolvePortalUnits} from '../../common/services/portal-selected-units';
 import {automaticPlanning} from './automatic-planning';
@@ -17,7 +18,7 @@ import {climateCycleSummary} from './climate-summary';
 
 @Injectable()
 export class PublishedClientForecastService {
- constructor(private db:SupabaseService,private licenses:LicensesService,private config:ConfigService,@Optional() private contractContext?:ContractContextService){}
+ constructor(private db:SupabaseService,private licenses:LicensesService,private config:ConfigService,@Optional() private contractContext?:ContractContextService,@Optional() private prepared?:PortalPreparedService){prepared?.register('planning',(t,q)=>this.listLive(t,q.unitIds));}
  private async current(row:any,customerId:string,t:TenantContext,reads:Map<number,Promise<any>>,sources?:any){
   const unavailable=(message:string)=>({forecastId:row.id,unitName:row.unitName,state:'SOURCE_PENDING',notice:message});
   try{
@@ -40,7 +41,8 @@ export class PublishedClientForecastService {
    return {...('annualComparison' in plan?{annualComparison:plan.annualComparison}:{}),forecastId:row.id,state:'AVAILABLE',calculatedAt,sourceFingerprint:reportHash({planning:plan.sourceFingerprint,contractSources:(exposure as any).sources??[],rows:exposure.rows}),sourceMonths:c.actual.map((p:any)=>p.month),sourceOrigins:'origins' in plan?plan.origins:undefined,unitName:row.unitName,notice:'Planejamento estimado atualizado automaticamente: prioridade para CCEE final completa; na ausência, consumo publicado e histórico documentado da fatura. Não altera fechamentos ou a previsão histórica preservada.',forecast:{id:row.id,version:row.version,unitId:row.consumer_unit_id,unitName:row.unitName,asOfMonth:c.asOfMonth,publishedAt:row.publishedAt,formulaVersion:c.formulaVersion,method:c.method,weatherStatus:c.weatherStatus,climateSummary:climateCycleSummary(c.climateAssessment),contractExposure:publicContractExposure(exposure),contractingScenario:c.contractingScenario,actual:c.actual.map((a:any)=>({month:a.month,consumptionKwh:a.consumptionKwh})),future:c.future.map((a:any)=>({month:a.month,predictedKwh:a.predictedKwh,expansionKwh:a.expansionKwh,averageBasis:a.averageBasis})),observedYearKwh:c.observedYearKwh,futureKwh:c.futureKwh,estimatedYearKwh:c.estimatedYearKwh}};
   }catch(e){if(e instanceof ForbiddenException)throw e;return unavailable('A equipe deve conferir a continuidade, os dias de leitura e a conciliação das fontes antes de atualizar o planejamento. A previsão histórica foi preservada.');}
  }
- async list(t:TenantContext,unitIds?:string){
+ async list(t:TenantContext,unitIds?:string){if(this.prepared?.enabled()){await this.licenses.requireEntitlement(t.organizationId,'report_generation');await this.licenses.requireEntitlement(t.organizationId,'free_market_management');}return this.prepared?this.prepared.serve(t,'planning',{unitIds},()=>this.listLive(t,unitIds)):this.listLive(t,unitIds);}
+ private async listLive(t:TenantContext,unitIds?:string){
   if(this.config.get('ENERGY_FORECAST_ENABLED')!=='true'||!t?.organizationId||!t.userId||!t.roleId||t.role!=='consulta'||t.accessMode||!t.permissions?.includes(P.DOCUMENTS_REPORTS_VIEW))throw new ForbiddenException('Consulta externa vinculada ao cliente necessária.');
   await this.licenses.requireEntitlement(t.organizationId,'report_generation');
   await this.licenses.requireEntitlement(t.organizationId,'free_market_management');

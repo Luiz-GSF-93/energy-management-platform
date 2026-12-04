@@ -1,5 +1,6 @@
+import {PortalPreparedService} from '../portal-prepared/portal-prepared.service';
 import {selectedPortalUnits} from '../../common/services/portal-selected-units';
-import {BadRequestException,ConflictException,ForbiddenException,Injectable,ServiceUnavailableException} from '@nestjs/common';
+import {Optional,BadRequestException,ConflictException,ForbiddenException,Injectable,ServiceUnavailableException} from '@nestjs/common';
 import {SupabaseService} from '../../services/supabase.service';
 import {TenantContext} from '../../common/interfaces/tenant-context.interface';
 import {extractCpflPaulistaLayout} from '../ocr/cpfl-paulista-layout';
@@ -47,7 +48,7 @@ export function publishedUsage(rows:any[],org:string,unitIds:string[],from:strin
 }
 @Injectable()
 export class PortalPresentationService{
- constructor(private db:SupabaseService){}
+ constructor(private db:SupabaseService,@Optional() private prepared?:PortalPreparedService){prepared?.register('usage',(t,q)=>this.usageLive(t,q));}
  async action(t:TenantContext,action:string,id:string|null=null,body:unknown={}){
   if(process.env.PORTAL_CLIENT_WORKSPACE_ENABLED!=='true')throw new ServiceUnavailableException('Portal indisponível.');
   if(t.accessMode||t.role!=='consulta'||!t.organizationId||!t.userId||!t.roleId||id&&!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id))throw new ForbiddenException('Use o vínculo do cliente no Portal.');
@@ -60,7 +61,8 @@ export class PortalPresentationService{
  }
  async invoice(t:TenantContext,id:string){const r=await this.action(t,'invoice',id);return {id:r.id,dueDate:invoiceDueDate(r.raw),declaration:r.declaration,notice:'Pagamento informado pelo cliente; não equivale a confirmação bancária ou baixa financeira.'};}
  async declare(t:TenantContext,id:string,body:unknown){const r=await this.action(t,'declare',id,body);return {id:r.id,declaration:r.declaration};}
- async usage(t:TenantContext,q:Record<string,string>){
+ async usage(t:TenantContext,q:Record<string,string>){return this.prepared?this.prepared.serve(t,'usage',q,()=>this.usageLive(t,q)):this.usageLive(t,q);}
+ private async usageLive(t:TenantContext,q:Record<string,string>){
   if(Object.keys(q).some(k=>!['from','to','unitId','unitIds'].includes(k)))throw new BadRequestException('Filtros inválidos.');
   const identity=await this.action(t,'identity');
   const selection=selectedPortalUnits(q.unitIds,identity.units.map((u:any)=>u.id),q.unitId);

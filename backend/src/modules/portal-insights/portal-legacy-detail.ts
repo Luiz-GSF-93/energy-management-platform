@@ -1,6 +1,14 @@
+import {portalPreparationContext} from '../../common/services/portal-preparation-context';
 import {reviewDigest} from '../contracts/services/review-snapshots.service';
 import {tariffProduct} from '../contracts/services/tariff-preview';
 import {feeCents} from '../contracts/services/management-fee';
+const hashes=new WeakMap<object,string>();
+function immutableDigest(payload:any){
+ if(!portalPreparationContext.getStore())return reviewDigest(payload);
+ const prior=hashes.get(payload);if(prior)return prior;
+ const freeze=(v:any)=>{if(v&&typeof v==='object'){for(const child of Object.values(v))freeze(child);Object.freeze(v);}};
+ freeze(payload);const hash=reviewDigest(payload);hashes.set(payload,hash);return hash;
+}
 /** Recover only the NET TE already included in this verified immutable settlement. */
 function legacyPublishedTe(prep:any){
  try{
@@ -20,7 +28,7 @@ function legacyPublishedTe(prep:any){
 export function normalizePublishedDetail(row:any,organizationId:string){
  if(!row.legacyPayload)return row;
  const p=row.legacyPayload,unit=p.financial?.units?.find((u:any)=>u.id===row.unitId),prep=p.preparations?.[row.unitId];
- if(p.formatVersion!=='financial-settlement-1.0'||reviewDigest(p)!==row.legacyHash||p.sources?.organizationId!==organizationId||p.sources?.customerId!==row.customerId||p.sources?.month!==row.month||p.financial?.status!=='AVAILABLE'||!unit)throw Error('Historical publication integrity unavailable');
+ if(p.formatVersion!=='financial-settlement-1.0'||immutableDigest(p)!==row.legacyHash||p.sources?.organizationId!==organizationId||p.sources?.customerId!==row.customerId||p.sources?.month!==row.month||p.financial?.status!=='AVAILABLE'||!unit)throw Error('Historical publication integrity unavailable');
  const unitSource=p.sources?.tables?.consumer_units?.find((u:any)=>u.id===row.unitId&&u.organization_id===organizationId);
  const composition=prep?.operationalComposition?.scenarios?.find((s:any)=>s.scenario==='ACL'&&s.status==='AVAILABLE');
  const m=prep?.measurements?.validatedVersion?.measurements;

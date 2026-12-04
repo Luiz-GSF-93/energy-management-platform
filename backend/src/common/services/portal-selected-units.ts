@@ -5,7 +5,7 @@ export function selectedPortalUnits(value:unknown,allowed:string[],single?:strin
  if(value===undefined)return single?selectedPortalUnits(single,allowed):null;
  if(single||typeof value!=='string'||value.length>21000)throw new BadRequestException('Selecione unidades válidas.');
  const ids=value.split(',');
- if(!ids.length||ids.length>200||new Set(ids).size!==ids.length||ids.some(id=>!/^[A-Za-z0-9_-]{1,100}$/.test(id)))throw new BadRequestException('Selecione unidades sem repetições.');
+ if(!ids.length||ids.length>500||new Set(ids).size!==ids.length||ids.some(id=>!/^[A-Za-z0-9_-]{1,100}$/.test(id)))throw new BadRequestException('Selecione unidades sem repetições.');
  if(ids.some(id=>!allowed.includes(id)))throw new ForbiddenException('Unidade fora do acesso autorizado.');
  return [...ids].sort();
 }

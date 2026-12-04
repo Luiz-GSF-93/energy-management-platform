@@ -1,3 +1,4 @@
+import {PortalPreparedModule} from './modules/portal-prepared/portal-prepared.module';
 import {CoreLicenseModule} from './modules/core-licensing/core-license.module';
 import {TrainingModule} from './modules/training/training.module';
 import {AuditModule} from './modules/audit/audit.module';
@@ -48,7 +49,7 @@ import { AuditInterceptor } from './common/interceptors/audit.interceptor';
 import { RateLimitMiddleware } from './common/middleware/rate-limit.middleware';
 
 @Module({
-  imports: [CoreLicenseModule,TrainingModule,AuditModule,PortalWorkspaceModule,
+  imports: [PortalPreparedModule,CoreLicenseModule,TrainingModule,AuditModule,PortalWorkspaceModule,
     ConfigModule.forRoot({ isGlobal: true }),
     CommonModule,
     OrganizationBrandingModule,
