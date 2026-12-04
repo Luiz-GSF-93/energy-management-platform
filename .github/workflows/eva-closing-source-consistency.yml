@@ -1,0 +1,25 @@
+name: EVA closing relevant source consistency
+on:
+  pull_request:
+    paths: ['backend/src/database/migrations/20261388_eva_closing_relevant_source_consistency.sql', 'backend/test/database/verify-closing-relevant-source-consistency.mjs', 'backend/src/modules/ocr/eva-assisted-closing.service.ts', 'backend/src/modules/ocr/eva-assisted-closing.service.spec.ts', '.github/workflows/eva-closing-source-consistency.yml']
+  push:
+    branches: [main]
+    paths: ['backend/src/database/migrations/20261388_eva_closing_relevant_source_consistency.sql', 'backend/test/database/verify-closing-relevant-source-consistency.mjs', 'backend/src/modules/ocr/eva-assisted-closing.service.ts', 'backend/src/modules/ocr/eva-assisted-closing.service.spec.ts', '.github/workflows/eva-closing-source-consistency.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  relevant-sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+        working-directory: backend
+      - run: node test/database/verify-closing-relevant-source-consistency.mjs && node test/database/verify-closing-future-cost-consistency.mjs
+        working-directory: backend
+      - run: npx jest --runInBand --runTestsByPath src/modules/ocr/eva-assisted-closing.service.spec.ts
+        working-directory: backend
