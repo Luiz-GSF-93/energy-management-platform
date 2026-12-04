@@ -1,3 +1,4 @@
+import {PortalPreparedService} from '../../portal-prepared/portal-prepared.service';
 import {cents} from './published-financial-summary';
 import {consolidatePublishedComposition} from '../../portal-insights/portal-composition-summary';
 import {normalizePublishedDetail} from '../../portal-insights/portal-legacy-detail';
@@ -5,7 +6,7 @@ import {clientPublishedInsight} from '../../portal-insights/portal-insights.mode
 import {resolvePortalUnits} from '../../../common/services/portal-selected-units';
 import {evaPublication,latestPublications,publicFinancialCharts} from './eva-approved-publications';
 import {financialAnalytics,compareFinancialAnalytics} from './financial-analytics';
-import {Injectable,BadRequestException,ConflictException,ForbiddenException,InternalServerErrorException,NotFoundException,UnauthorizedException} from '@nestjs/common';
+import {Optional,Injectable,BadRequestException,ConflictException,ForbiddenException,InternalServerErrorException,NotFoundException,UnauthorizedException} from '@nestjs/common';
 import {SupabaseService} from '../../../services/supabase.service';
 import {LicensesService} from '../../licenses/services/licenses.service';
 import {TenantContext} from '../../../common/interfaces/tenant-context.interface';
@@ -24,7 +25,7 @@ import {reviewDigest} from './review-snapshots.service';
 import {feeCents,feeMoney} from './management-fee';
 @Injectable()
 export class FinancialSettlementsService {
- constructor(private db:SupabaseService,private licenses:LicensesService){}
+ constructor(private db:SupabaseService,private licenses:LicensesService,@Optional() private prepared?:PortalPreparedService){prepared?.register('financial',(t,q)=>this.portalFinancialLive(q as any,t));}
  private client(){return this.db.getClient();}
  private fail(error:any){
   if(!error)return;
@@ -57,10 +58,13 @@ export class FinancialSettlementsService {
   return {rows:r.data.map((row:any)=>this.summary(row)),canManage:this.canManage(t)};
  }
  private async load(groupId:string,t:TenantContext){
-  const r=await this.client().from('monthly_energy_settlements').select('*').eq('organization_id',t.organizationId).eq('financial_group_id',groupId).eq('financial_format','financial-settlement-1.0').order('consumer_unit_id').limit(101);this.fail(r.error);
+  const r=await this.client().from('monthly_energy_settlements').select('financial_group_id,consumer_unit_id,customer_id,month,version_number,status,validation_status,financial_hash,financial_reservations,preparation_note,approval_note,publication_note,created_by,created_at,approved_by,approved_at,published_by,published_at').eq('organization_id',t.organizationId).eq('financial_group_id',groupId).eq('financial_format','financial-settlement-1.0').order('consumer_unit_id').limit(501);this.fail(r.error);
   if(!Array.isArray(r.data)||!r.data.length)throw new NotFoundException('Apuração não encontrada nesta organização.');
-  if(r.data.length>100)throw new InternalServerErrorException('Grupo financeiro extenso.');
-  const first=r.data[0],payload=first.financial_payload;await this.customer(first.customer_id,t);
+  if(r.data.length>500)throw new InternalServerErrorException('Grupo financeiro extenso.');
+  const first=r.data[0];await this.customer(first.customer_id,t);
+  // Fetch the signed customer payload once; metadata still checks every unit.
+  let payload=first.financial_payload;
+  if(!payload){const body=await this.client().from('monthly_energy_settlements').select('financial_payload').eq('organization_id',t.organizationId).eq('financial_group_id',groupId).eq('consumer_unit_id',first.consumer_unit_id).eq('financial_hash',first.financial_hash).eq('status',first.status).maybeSingle();this.fail(body.error);payload=body.data?.financial_payload;}
   if(!payload||payload.formatVersion!=='financial-settlement-1.0'||payload.sources?.organizationId!==t.organizationId||payload.sources?.customerId!==first.customer_id||payload.sources?.month!==String(first.month).slice(0,7)||reviewDigest(payload)!==first.financial_hash||payload.financial?.status!=='AVAILABLE'||!Array.isArray(payload.financial.units)||payload.financial.units.length!==r.data.length||r.data.some((row:any)=>row.financial_hash!==first.financial_hash||row.status!==first.status||row.customer_id!==first.customer_id||row.version_number!==first.version_number||!payload.financial.units.some((unit:any)=>unit.id===row.consumer_unit_id)))throw new InternalServerErrorException('A integridade da versão financeira não pôde ser confirmada.');
   return {rows:r.data,payload,first};
  }
@@ -79,7 +83,7 @@ export class FinancialSettlementsService {
   if(!this.evaEnabled(portal))return [];
   const r=await this.client().rpc('read_eva_closing_publications',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_platform:t.accessMode==='platform_operation',p_portal:portal,p_from:d.from,p_to:d.to,p_customer:d.customerId??null});
   if(r.error?.code==='42501')throw new ForbiddenException('Acesso à publicação indisponível.');this.fail(r.error);
-  if(!Array.isArray(r.data)||r.data.length>=500)throw new InternalServerErrorException('Publicações EVA indisponíveis.');
+  if(!Array.isArray(r.data)||r.data.length>=20000)throw new InternalServerErrorException('Publicações EVA indisponíveis.');
   if(r.data.some((row:any)=>!['PUBLISHED','WITHDRAWN'].includes(row.state)))throw new InternalServerErrorException('Estado de publicação inválido.');
   return r.data.map((row:any)=>evaPublication(row,t.organizationId,d));
  }
@@ -89,7 +93,7 @@ export class FinancialSettlementsService {
   if(d.customerId)await this.customer(d.customerId,t);
   let query=this.client().from('monthly_energy_settlements').select('financial_group_id,customer_id,month,version_number,status,validation_status,financial_hash').eq('organization_id',t.organizationId).eq('financial_format','financial-settlement-1.0').eq('status','PUBLISHED').eq('validation_status','VALIDATED').gte('month',d.from+'-01').lte('month',d.to+'-01');
   if(d.customerId)query=query.eq('customer_id',d.customerId);
-  const result=await query.order('month',{ascending:false}).order('version_number',{ascending:false}).limit(1000);this.fail(result.error);
+  const result=portal&&this.prepared?.enabled()?await this.client().rpc('portal_prepared_legacy_index',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_from:d.from,p_to:d.to}):await query.order('month',{ascending:false}).order('version_number',{ascending:false}).limit(1000);this.fail(result.error);
   if(!Array.isArray(result.data)||result.data.length>=1000)throw new BadRequestException('Consulta extensa. Reduza o período ou selecione um cliente; nenhum total parcial foi emitido.');
   const latest=new Map<string,any>();
   for(const row of result.data){
@@ -194,7 +198,8 @@ export class FinancialSettlementsService {
   if(await this.portalCustomer(t)!==customerId)throw new ForbiddenException('O vínculo mudou durante a consulta.');
   return t.portalCustomerScope?publications.map((p:any)=>portalPublicationUnits(p,t.portalCustomerScope!.units.map(u=>u.id))).filter(Boolean):publications;
  }
- async portalFinancial(input:PortalFinancialQueryDto,t:TenantContext){
+ async portalFinancial(input:PortalFinancialQueryDto,t:TenantContext){if(this.prepared?.enabled())await this.licenses.requireEntitlement(t.organizationId,'free_market_management');return this.prepared?this.prepared.serve(t,'financial',{...input},()=>this.portalFinancialLive(input,t)):this.portalFinancialLive(input,t);}
+ private async portalFinancialLive(input:PortalFinancialQueryDto,t:TenantContext){
   const customerId=await this.portalCustomer(t),d=await validateWriteDto(PortalFinancialQueryDto,input);
   const unitIds=await resolvePortalUnits(this.client(),t,d.unitIds);
   const result=await this.publishedRead({...d,customerId},t,true,true,unitIds);

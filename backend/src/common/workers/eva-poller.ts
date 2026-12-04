@@ -18,7 +18,7 @@ export class EvaPoller{
  private timer?:ReturnType<typeof setTimeout>;private stopped=true;private busy=false;
  private idle=0;private failures=0;private active=false;
  private task?:()=>Promise<unknown>;private onError?:()=>void;private base=5000;
- constructor(private readonly priority:EvaWorkPriority='STANDARD'){}
+ constructor(private readonly priority:EvaWorkPriority='STANDARD',private readonly group:'EVA'|'PORTAL'='EVA'){}
  private static waitingOrder(){
   const now=Date.now(),rank={PREPARATION:0,STANDARD:1,BACKGROUND:2};
   return [...waiters].filter(p=>!p.stopped&&!p.busy).sort((a,b)=>{
@@ -34,7 +34,7 @@ export class EvaPoller{
  activity(){this.active=true;}
  isBackingOff(){return this.failures>0;}
  start(task:()=>Promise<unknown>,base:number,onError:()=>void){
-  if(!this.stopped||!scheduledWorkEnabled('EVA'))return;
+  if(!this.stopped||!scheduledWorkEnabled(this.group))return;
   this.stopped=false;this.task=task;this.base=base;this.onError=onError;pollers.add(this);this.schedule(base);
  }
  stop(){this.stopped=true;this.leaveWaiting();clearTimeout(this.timer);pollers.delete(this);}

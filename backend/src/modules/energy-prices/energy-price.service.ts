@@ -1,7 +1,8 @@
+import {PortalPreparedService} from '../portal-prepared/portal-prepared.service';
 import {unitMarketReference} from './unit-market-reference';
 import {resolvePortalUnits} from '../../common/services/portal-selected-units';
 import {normalizePublishedDetail} from '../portal-insights/portal-legacy-detail';
-import {BadRequestException,ConflictException,ForbiddenException,Injectable,InternalServerErrorException} from '@nestjs/common';
+import {Optional,BadRequestException,ConflictException,ForbiddenException,Injectable,InternalServerErrorException} from '@nestjs/common';
 import {SupabaseService} from '../../services/supabase.service';
 import {LicensesService} from '../licenses/services/licenses.service';
 import {TenantContext} from '../../common/interfaces/tenant-context.interface';
@@ -12,10 +13,11 @@ import {baselineFromStudy} from './energy-price-score';
 import {clientPublishedInsight} from '../portal-insights/portal-insights.model';
 @Injectable()
 export class EnergyPriceService{
- constructor(private readonly db:SupabaseService,private readonly licenses:LicensesService){}
+ constructor(private readonly db:SupabaseService,private readonly licenses:LicensesService,@Optional() private prepared?:PortalPreparedService){prepared?.register('prices',(t,q)=>this.readLive(q,t,true));}
  private async scope(t:TenantContext,portal:boolean){if(!t.organizationId||!t.userId||!t.roleId||(t.scope as string)==='global'||portal&&(t.role!=='consulta'||t.accessMode))throw new ForbiddenException('Selecione o contexto autorizado.');await this.licenses.requireEntitlement(t.organizationId,'free_market_management');}
  private fail(e:any){if(!e)return;if(e.code==='42501')throw new ForbiddenException('Acesso ao indicador não autorizado.');if(e.code==='40001')throw new ConflictException('A fonte foi alterada. Atualize o estudo.');throw new InternalServerErrorException('Indicador indisponível; nenhum valor foi presumido.');}
- async read(input:unknown,t:TenantContext,portal=false){await this.scope(t,portal);const d=await validateWriteDto(EnergyPriceQueryDto,input as EnergyPriceQueryDto);if(portal&&d.customerId)throw new BadRequestException('O cliente é resolvido pelo vínculo de acesso.');
+ async read(input:unknown,t:TenantContext,portal=false){if(portal&&this.prepared?.enabled())await this.scope(t,true);return portal&&this.prepared?this.prepared.serve(t,'prices',{...(input as any)},()=>this.readLive(input,t,true)):this.readLive(input,t,portal);}
+ private async readLive(input:unknown,t:TenantContext,portal=false){await this.scope(t,portal);const d=await validateWriteDto(EnergyPriceQueryDto,input as EnergyPriceQueryDto);if(portal&&d.customerId)throw new BadRequestException('O cliente é resolvido pelo vínculo de acesso.');
  if(d.unitIds&&(!portal||d.unitId))throw new BadRequestException('Recorte múltiplo exclusivo do Portal, sem filtro unitário simultâneo.');
  const selection=await resolvePortalUnits(this.db.getClient(),t,d.unitIds);
  const r=await this.db.getClient().rpc(process.env.PORTAL_FINANCIAL_DETAIL_V2_ENABLED==='true'?'energy_price_read_workspace':'energy_price_read',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_platform:t.accessMode==='platform_operation',p_portal:portal,p_year:Number(d.year),p_customer:d.customerId??null,p_unit:d.unitId??null});this.fail(r.error);

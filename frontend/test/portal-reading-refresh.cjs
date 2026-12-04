@@ -9,6 +9,7 @@ let checks=0,control;const ok=(v,m)=>{assert.ok(v,m);checks++;};
 function Harness({scope='first',defer=true,autoApplyMs}){const [data,setData]=React.useState(null);const reading=useReadingRefresh({scope,defer,data,apply:setData,autoApplyMs});control={...reading,data,clearData:()=>{reading.clear();setData(null);}};return React.createElement('section',null,React.createElement('input',{defaultValue:'Filtro do usuário'}),React.createElement('details',null,React.createElement('summary',null,'Detalhes'),React.createElement('p',null,'Texto em leitura')),React.createElement('output',null,data?.value??'Sem consulta'),React.createElement('button',{disabled:!reading.pending,onClick:reading.accept},'Aplicar'));}
 const root=createRoot(document.getElementById('root'));
 (async()=>{try{
+ ok(!isTemporaryReadingFailure({status:503,code:'PORTAL_VIEW_PREPARING'}),'changed publication discards superseded values while prepared response rebuilds');
  for(const status of [408,429,500,502,503,504,599])ok(isTemporaryReadingFailure({status}),'temporary HTTP may retain reading');
  for(const status of [0,400,401,403,404,409,422])ok(!isTemporaryReadingFailure({status}),'authorization and validation never retain a stale scope');
  ok(isTemporaryReadingFailure(new TypeError('Failed to fetch')),'network fetch failure is temporary');ok(!isTemporaryReadingFailure(new TypeError('Cannot read properties of undefined')),'malformed content is not mistaken for a network failure');ok(!isTemporaryReadingFailure(new Error('Acesso revogado')),'unknown errors fail closed');

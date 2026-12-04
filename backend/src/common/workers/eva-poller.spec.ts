@@ -70,3 +70,8 @@ describe('EVA process placement and bounded polling',()=>{
  });
 
 });
+
+describe('Portal worker isolation',()=>{
+ const before=process.env.ENERGYOS_PROCESS_ROLE;afterEach(()=>{if(before===undefined)delete process.env.ENERGYOS_PROCESS_ROLE;else process.env.ENERGYOS_PROCESS_ROLE=before;});
+ it('runs prepared-view work exclusively in its own process',()=>{for(const role of ['COMBINED','API','EVA_WORKER','PORTAL_WORKER']){process.env.ENERGYOS_PROCESS_ROLE=role;expect(scheduledWorkEnabled('PORTAL')).toBe(role==='PORTAL_WORKER');if(role==='PORTAL_WORKER'){expect(scheduledWorkEnabled('EVA')).toBe(false);expect(scheduledWorkEnabled('API')).toBe(false);}}});
+});

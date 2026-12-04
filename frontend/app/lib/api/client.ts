@@ -6,6 +6,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -114,6 +115,8 @@ export async function apiRequest<T>(
   );
 
   if (!response.ok) {
+    let code:string|undefined;
+    try{const problem=await response.clone().json();if(problem?.code==='PORTAL_VIEW_PREPARING'&&scoped){code=problem.code;window.dispatchEvent(new Event('portal-preparing'));}}catch{/* Normal HTTP errors keep their existing handling. */}
     const message=await readErrorMessage(response);
     if(authenticated && response.status===403 && message==='MFA_REQUIRED') window.dispatchEvent(new Event('energyos-mfa-required'));
     if(authenticated && response.status===401) sessionAttention('Seu acesso expirou. Renove o acesso para continuar.','expired');
@@ -122,6 +125,7 @@ export async function apiRequest<T>(
     throw new ApiError(
       message,
       response.status,
+      code,
     );
   }
 

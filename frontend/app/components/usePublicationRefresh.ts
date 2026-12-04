@@ -13,12 +13,13 @@ export function usePublicationRefresh({paused=false,intervalMs=60000}:{paused?:b
  const pausedRef=useRef(paused),pending=useRef(false);pausedRef.current=paused;
  useEffect(()=>{if(!paused&&pending.current&&document.visibilityState!=='hidden'){pending.current=false;setRevision(n=>n+1);}},[paused]);
  useEffect(()=>{
-  let last=0;
+  let last=0;let preparingTimer:ReturnType<typeof setTimeout>|undefined;
   const refresh=()=>{if(document.visibilityState==='hidden')return;if(pausedRef.current){pending.current=true;return;}if(Date.now()-last<1000)return;last=Date.now();pending.current=false;setRevision(n=>n+1);};
+  const preparing=()=>{clearTimeout(preparingTimer);preparingTimer=setTimeout(refresh,5000);};
   const storage=(event:StorageEvent)=>{if(event.key===key)refresh();};
   const timer=setInterval(refresh,interval);
-  window.addEventListener('portal-updated',refresh);window.addEventListener('focus',refresh);window.addEventListener('storage',storage);document.addEventListener('visibilitychange',refresh);
-  return()=>{clearInterval(timer);window.removeEventListener('portal-updated',refresh);window.removeEventListener('focus',refresh);window.removeEventListener('storage',storage);document.removeEventListener('visibilitychange',refresh);};
+  window.addEventListener('portal-preparing',preparing);window.addEventListener('portal-updated',refresh);window.addEventListener('focus',refresh);window.addEventListener('storage',storage);document.addEventListener('visibilitychange',refresh);
+  return()=>{clearInterval(timer);clearTimeout(preparingTimer);window.removeEventListener('portal-preparing',preparing);window.removeEventListener('portal-updated',refresh);window.removeEventListener('focus',refresh);window.removeEventListener('storage',storage);document.removeEventListener('visibilitychange',refresh);};
  },[interval]);
  return revision;
 }

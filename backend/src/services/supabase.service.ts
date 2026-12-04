@@ -1,3 +1,4 @@
+import {portalPreparationContext,expandPreparedComponents} from '../common/services/portal-preparation-context';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createClient } from '@supabase/supabase-js';
@@ -23,7 +24,12 @@ export class SupabaseService {
 
   getClient() {
     const scope=portalRequestScope.getStore();
-    return scope?scopedPortalClient(this.supabase,scope):this.supabase;
+    const client=scope?scopedPortalClient(this.supabase,scope):this.supabase;
+    if(!portalPreparationContext.getStore())return client;
+    return new Proxy(client,{get(target,key,receiver){if(key!=='rpc')return Reflect.get(target,key,receiver);return(name:string,args:any,options?:any)=>{
+      if(name!=='read_portal_financial_components_v2')return target.rpc(name,args,options);
+      return Promise.resolve(target.rpc('portal_prepared_components',args,options)).then((r:any)=>r.error?r:{...r,data:expandPreparedComponents(r.data)});
+    };}});
   }
 
   async readiness(){

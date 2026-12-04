@@ -1,16 +1,30 @@
+import {PortalPreparedService} from '../portal-prepared/portal-prepared.service';
 import {resolvePortalUnits} from '../../common/services/portal-selected-units';
 import {feeCents,feeMoney} from '../contracts/services/management-fee';
 import {consolidatePublishedComposition} from './portal-composition-summary';
 import {normalizePublishedDetail} from './portal-legacy-detail';
-import {Module,Injectable,Controller,Get,Post,Body,Query,Header,ForbiddenException,BadRequestException,InternalServerErrorException,ConflictException} from '@nestjs/common';
+import {Module,Injectable,Optional,Controller,Get,Post,Body,Query,Header,ForbiddenException,BadRequestException,InternalServerErrorException,ConflictException} from '@nestjs/common';
 import {Tenant} from '../../common/decorators/tenant.decorator';
 import {TenantContext} from '../../common/interfaces/tenant-context.interface';
 import {SupabaseService} from '../../services/supabase.service';
 import {clientPublishedInsight} from './portal-insights.model';
 @Injectable()
 export class PortalInsightsService {
- constructor(private db:SupabaseService){}
- async read(t:TenantContext,from:string,to:string,unitId?:string,month?:string,months?:string,unitIds?:string){
+ constructor(private db:SupabaseService,@Optional() private prepared?:PortalPreparedService){prepared?.register('composition',(t,q)=>this.readLive(t,q.from,q.to,q.unitId,q.month,q.months,q.unitIds));}
+ async read(t:TenantContext,from:string,to:string,unitId?:string,month?:string,months?:string,unitIds?:string):Promise<Awaited<ReturnType<PortalInsightsService['readLive']>>>{
+  if(!this.prepared?.enabled())return this.readLive(t,from,to,unitId,month,months,unitIds);
+  const base=await this.prepared.serve(t,'composition',{from,to,unitId,month,months,unitIds},()=>this.readLive(t,from,to,unitId,month,months,unitIds));
+  const db=this.db.getClient(),corrections=await db.rpc('portal_waste_correction_action',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_action:'read',p_body:{from,to,...(unitId?{unitId}:{})}});
+  if(corrections.error||!Array.isArray(corrections.data))throw new InternalServerErrorException('Histórico de correções indisponível.');
+  const visible=corrections.data.filter((c:any)=>base.rows.some((r:any)=>r.publicationId===c.publicationId&&r.unitId===c.unitId&&r.sourceHash===c.sourceHash&&r.indicators.some((i:any)=>i.key===c.key&&i.amount===c.amount)));
+  let payments:any[]=[];
+  if(process.env.PORTAL_PAYMENT_DECLARATIONS_ENABLED==='true'){
+   const r=await db.rpc('portal_presentation_action',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_action:'payment_evidence',p_id:null,p_body:{from,to,...(unitId?{unitId}:{})}});
+   if(r.error||!Array.isArray(r.data))throw new InternalServerErrorException('Declarações do cliente indisponíveis.');payments=r.data.filter((p:any)=>base.rows.some((r:any)=>r.unitId===p.unitId&&r.month===p.month));
+  }
+  return {...base,corrections:visible,correctionTotal:feeMoney(visible.filter((c:any)=>c.corrected===true).reduce((n:bigint,c:any)=>n+feeCents(c.amount),0n)),paymentDeclarations:payments,paymentNotice:'Declaração do cliente com autoria/data; não é confirmação bancária, comprovante de quitação ou baixa financeira.'};
+ }
+ private async readLive(t:TenantContext,from:string,to:string,unitId?:string,month?:string,months?:string,unitIds?:string){
   if(t.role!=='consulta'||t.accessMode||!t.organizationId||!t.userId||!t.roleId)throw new ForbiddenException('Use o Portal do cliente.');
   if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(from??'')||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(to??'')||from>to||(Number(to.slice(0,4))-Number(from.slice(0,4)))*12+Number(to.slice(5))-Number(from.slice(5))>11)throw new BadRequestException('Selecione até 12 meses.');
   if(unitId&&!/^[A-Za-z0-9_-]{1,100}$/.test(unitId)||month&&(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)||month<from||month>to))throw new BadRequestException('Filtro de composição inválido.');
