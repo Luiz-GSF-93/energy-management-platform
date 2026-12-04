@@ -1,6 +1,7 @@
 import {PortalPreparedService} from './portal-prepared.service';
 import {preparedPayload,preparedQuery,PREPARED_FORMAT} from './portal-prepared.model';
 import {portalRequestScope} from '../../common/services/portal-customer-context';
+import {parse} from 'node:querystring';
 const t:any={organizationId:'org',userId:'actor',roleId:'reader',role:'consulta',permissions:[],scope:'organization'};
 const scope={enabled:true,organizationId:'org',userId:'actor',roleId:'reader',customerId:'a',revision:'a'.repeat(32),allUnits:true,units:[{id:'u',name:'Unit',number:'1'}],customers:[{id:'a',name:'A'}]};
 describe('Prepared Portal responses',()=>{
@@ -13,6 +14,13 @@ describe('Prepared Portal responses',()=>{
  it.each(['financial','composition','usage'] as const)('bounds %s to12 months without filling gaps',kind=>{
   expect(preparedQuery(kind,{from:'2026-01',to:'2026-12'})).toEqual({from:'2026-01',to:'2026-12'});
   expect(()=>preparedQuery(kind,{from:'2026-01',to:'2027-01'})).toThrow();
+ });
+ it('accepts valid Express query parameters for consumption and demand',()=>{
+  const query=parse('from=2026-01&to=2026-12&unitIds=b,a');
+  expect(Object.getPrototypeOf(query)).toBeNull();
+  expect(preparedQuery('usage',query)).toEqual({from:'2026-01',to:'2026-12',unitIds:'a,b'});
+  expect(()=>preparedQuery('usage',parse('from=2026-01&to=2026-12&customerId=other'))).toThrow('Filtros do Portal inválidos.');
+  expect(()=>preparedQuery('usage',parse('from=2026-01&from=2026-02&to=2026-12'))).toThrow('Filtros do Portal inválidos.');
  });
  it('removes personal declarations without mutating original result',()=>{
   const value={rows:[{amount:null}],corrections:['personal'],correctionTotal:'10',paymentDeclarations:['private'],paymentNotice:'personal'};
