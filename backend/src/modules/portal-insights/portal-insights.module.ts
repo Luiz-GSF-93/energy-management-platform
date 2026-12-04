@@ -9,6 +9,7 @@ import {Tenant} from '../../common/decorators/tenant.decorator';
 import {TenantContext} from '../../common/interfaces/tenant-context.interface';
 import {SupabaseService} from '../../services/supabase.service';
 import {clientPublishedInsight} from './portal-insights.model';
+type PreparedCompositionRow=ReturnType<typeof clientPublishedInsight>&{month:string;unitId:string;name:string};
 @Injectable()
 export class PortalInsightsService {
  constructor(private db:SupabaseService,@Optional() private prepared?:PortalPreparedService){prepared?.register('composition',(t,q)=>this.readLive(t,q.from,q.to,q.unitId,q.month,q.months,q.unitIds));}
@@ -32,7 +33,7 @@ export class PortalInsightsService {
   if(!scope||!to.startsWith(year))return this.prepared!.serve(t,'composition',input,()=>this.readLive(t,from,to,unitId,month,months,unitIds));
   const units=selectedPortalUnits(unitIds,scope.units.map(unit=>unit.id),unitId);
   const annual={from:`${year}-01`,to:`${year}-12`};
-  const snapshot=await this.prepared!.serve(t,'composition',annual,()=>this.readLive(t,annual.from,annual.to)) as Awaited<ReturnType<PortalInsightsService['readLive']>>;
+  const snapshot=await this.prepared!.serve(t,'composition',annual,()=>this.readLive(t,annual.from,annual.to)) as Omit<Awaited<ReturnType<PortalInsightsService['readLive']>>,'rows'|'availableMonths'>&{rows:PreparedCompositionRow[];availableMonths:string[]};
   if(snapshot.organizationId!==t.organizationId||snapshot.customerId!==scope.customerId||snapshot.from!==annual.from||snapshot.to!==annual.to)throw new ForbiddenException('Escopo dos componentes divergente.');
   if(!units&&!month&&!months&&from===annual.from&&to===annual.to)return snapshot;
   const allowedMonths=month?[month]:months?.split(',');
