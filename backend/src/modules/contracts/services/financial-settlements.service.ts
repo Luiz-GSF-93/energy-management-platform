@@ -280,7 +280,9 @@ export class FinancialSettlementsService {
   const projected=this.clientProjection(result,customerId);
   const selectionCoverage=unitIds?this.portalFinancialCoverage(projected.rows,projected.months,unitIds):null;
   if(selectionCoverage)return {...projected,selectionCoverage,disclosure:projected.disclosure+portalFinancialSelectionDisclosure};
-  return t.portalCustomerScope?{...projected,coverage:'LATEST_PUBLISHED_AUTHORIZED_UNITS',disclosure:projected.disclosure+' Totais e gráficos consideram somente as unidades autorizadas para este acesso.',...(preparedUnitFacts?{preparedUnitFacts}:{})}:projected;
+  if(t.portalCustomerScope)return {...projected,coverage:'LATEST_PUBLISHED_AUTHORIZED_UNITS',disclosure:projected.disclosure+' Totais e gráficos consideram somente as unidades autorizadas para este acesso.',...(preparedUnitFacts?{preparedUnitFacts}:{})};
+  if(portalPreparationContext.getStore()&&d.from.endsWith('-01')&&d.to===`${d.from.slice(0,4)}-12`)return {...projected,preparedUnitFacts:{}};
+  return projected;
  }
  async portalPreview(input:PublishedFinancialQueryDto,t:TenantContext){
   if(!['admin_org','gestor'].includes(t.role)&&t.accessMode!=='platform_operation')throw new ForbiddenException('A prévia do portal exige gestor ou administrador.');
