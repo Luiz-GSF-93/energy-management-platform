@@ -24,6 +24,16 @@ try{
  for(const patch of [r=>r.organization_id='other',r=>r.customer_id='other',r=>r.consumer_unit_id='unknown',r=>r.document_type='ENERGY_CONTRACT',r=>delete r.document_type]){b=copy();const r=doc('other','u1','2026-03-01T00:00:00');patch(r);b.financial.tables.documents.push(r);ok(!await compare(b),'foreign/shared document retained');}
  for(const date of ['2026-03-01','2026-03-01T00:00:00','2026-03-01T00:00:00.000Z']){b=copy();b.financial.tables.documents.push(doc('old','u1',date));ok(await compare(b),'valid period '+date);b.financial.tables.documents[1].reference_month='2026-07-01';ok(!await compare(b),'moving into current month invalidates');}
  for(const patch of [x=>x.financial.tables.management_fee_allocations[0].version++,x=>x.libraries[0].version++,x=>x.documentedSupplierDocuments[0].file_hash='changed',x=>x.financial.tables.documents[0].file_hash='changed',x=>x.financial.tables.consumer_units[1].customer_id='foreign']){b=copy();patch(b);ok(!await compare(b),'fee/library/current NF/tenant guard stays strict');}
+ for(const type of ['INVOICE_SUPPLIER','INVOICE_DISTRIBUTOR'])for(const childTable of ['document_ocr_results','document_ocr_demand_reviews']){
+  b=copy();b.financial.tables.documents.push({...doc('future','u1','2026-10-01T00:00:00'),document_type:type});b.financial.tables[childTable]=[];
+  const saved=structuredClone(b);saved.financial.tables.documents.pop();b.financial.tables[childTable].push({id:'ocr',organization_id:'org',document_id:'future',value:'source'});
+  ok(await compare(b,'UNIT',saved),'future document and its OCR cannot affect July '+type+childTable);
+  b.financial.tables[childTable][0].organization_id='foreign';ok(!await compare(b,'UNIT',saved),'foreign child never excluded');
+  b.financial.tables[childTable][0].organization_id='org';b.financial.tables[childTable][0].document_id='unknown';ok(!await compare(b,'UNIT',saved),'orphan child never excluded');
+ }
+ for(const month of ['2026-05-01','2026-07-01']){b=copy();b.financial.tables.documents.push({...doc('distribution','u1',month),document_type:'INVOICE_DISTRIBUTOR'});ok(!await compare(b),'current and historical distributor evidence stays strict');}
+ b=copy();const future={...doc('duplicate','u1','2026-10-01'),document_type:'INVOICE_DISTRIBUTOR'};b.financial.tables.documents.push(future,structuredClone(future));ok(!await compare(b),'ambiguous duplicate parent retained');
+ b=copy();b.financial.tables.documents.push({...doc('future','u1','2026-10-01'),document_type:'INVOICE_DISTRIBUTOR'});const saved=structuredClone(b);b.financial.tables.documents[1].reference_month='2026-07-01';ok(!await compare(b,'UNIT',saved),'future distributor moved into current period invalidates');
  for(const scope of ['BAD',null])ok(!await compare(a,scope),'invalid scope');
  assert.deepEqual((await db.query("SELECT proacl::text,provolatile,prosecdef FROM pg_proc WHERE oid='eva_closing_sources_match(jsonb,jsonb,text,text)'::regprocedure")).rows,acl.rows);checks++;
  for(const role of ['anon','authenticated','service_role'])ok(!(await db.query("SELECT has_function_privilege($1,'eva_closing_sources_match(jsonb,jsonb,text,text)','EXECUTE') v",[role])).rows[0].v,'private ACL '+role);
