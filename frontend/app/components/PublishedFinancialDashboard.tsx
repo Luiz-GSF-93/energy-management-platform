@@ -48,6 +48,10 @@ export default function PublishedFinancialDashboard({organizationId,organization
  const update=(key:keyof Filters,value:string)=>{setFilters(f=>({...f,[key]:value}));setData(null);setError('');};
  const consult=(e:FormEvent)=>{e.preventDefault();setData(null);setError('');setLoading(true);setRequest({...filters,revision:request.revision+1});};
  const download=()=>{if(!data?.rows.length)return;const url=URL.createObjectURL(new Blob([publishedFinancialCsv(data)],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download=`EnergyOS-publicacoes-${data.period.from}-${data.period.to}.csv`;link.hidden=true;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+ const identity=portalScope?.identity;
+ const detailCustomer=audience==='client'&&!previewCustomerId
+  ?identity?(identity.organizationId===organizationId?identity.customerId:undefined):(data?.organizationId===organizationId?data.customerId:undefined)
+  :undefined;
  return <section className="published-financial" aria-label="Financeiro publicado">
   <h2>Financeiro publicado</h2><p>{audience==='client'?'Consulte os resultados publicados pela sua equipe de gestão. Publicações com ressalvas devem ser conferidas com essa equipe.':'Custos e economia das apurações aprovadas e publicadas. A confirmação do operador e as prévias não substituem a publicação pelo gestor.'}</p>
   <form onSubmit={consult} className="published-financial__filters">
@@ -58,18 +62,20 @@ export default function PublishedFinancialDashboard({organizationId,organization
   </form>
   {audience==='client'?<ReadingRefreshControl pending={reading.pending} onApply={reading.accept} error={data?error:''}/>:null}
   {error&&!(data&&audience==='client')?<Alert variant="error">{error}</Alert>:null}{loading?<p role="status">Conferindo publicações e integridade das versões…</p>:null}
-  {data&&!loading?<>
-   <div className="published-financial__actions"><Button variant="secondary" disabled={!data.rows.length} onClick={()=>window.print()}>Imprimir / salvar PDF</Button><Button variant="secondary" disabled={!data.rows.length} onClick={download}>Exportar CSV para Excel</Button></div>
-   <div className="published-financial__report">
+  {data&&!loading?<div className="published-financial__actions"><Button variant="secondary" disabled={!data.rows.length} onClick={()=>window.print()}>Imprimir / salvar PDF</Button><Button variant="secondary" disabled={!data.rows.length} onClick={download}>Exportar CSV para Excel</Button></div>:null}
+  <div className="published-financial__report">
+   {data&&!loading?<>
     <h3>EnergyOS · Relatório financeiro publicado</h3><p>{organizationName} · {data.period.from} a {data.period.to}</p><p>Consulta em {new Date(data.updatedAt).toLocaleString('pt-BR')}. {data.publicationCount} publicações de cliente/mês; {data.customerCount} clientes; {data.unitMonthCount} unidades/mês.</p>
     <p>{data.disclosure}</p>{data.selectionCoverage?<p>Unidades selecionadas: {data.selectionCoverage.expectedUnits}. {data.selectionCoverage.months.filter(m=>m.coveredUnits>0&&m.coveredUnits<m.expectedUnits).map(m=>m.month+': '+m.coveredUnits+'/'+m.expectedUnits+' unidades publicadas').join('; ')} {data.selectionCoverage.months.some(m=>m.coveredUnits>0&&m.coveredUnits<m.expectedUnits)?'Cobertura parcial: os valores somam somente as unidades publicadas, sem estimar as ausentes.':''}</p>:null}
     {data.totals?<>{audience==='client'?<article className="portal-savings-highlight" aria-label="Economia acumulada do período"><div><span>Economia acumulada após honorários</span><strong>{financialDisplay(data.totals.savingsAfterFees)}</strong><small>{data.period.from} a {data.period.to} · somente competências publicadas</small></div><div className="portal-savings-percent"><strong>{financialDisplay(data.totals.savingsPercent,false)}</strong><span>Economia média ponderada</span></div><p>Percentual do período: economia acumulada ÷ custo ACR acumulado. Meses sem publicação não representam zero.</p></article>:null}<div className="published-financial__totals">{(Object.keys(labels) as (keyof Amounts)[]).filter(key=>audience!=='client'||['acr','aclAfterFees','totalFees'].includes(key)).map(key=><Card key={key} title={labels[key]}><strong>{financialDisplay(data.totals![key],key!=='savingsPercent')}</strong></Card>)}</div></>:<Alert>Nenhuma apuração publicada neste período. Não há total financeiro disponível.</Alert>}
     {data.charts?<ApprovedFinancialCharts months={data.charts}/>:null}
-    {audience==='client'&&!previewCustomerId&&data.customerId?<PublishedClientInsights key={JSON.stringify([organizationId,data.customerId,data.period])} organizationId={organizationId} customerId={data.customerId} from={data.period.from} to={data.period.to} publicationIds={data.rows.map(r=>r.id)}/>:null}
+   </>:null}
+   {detailCustomer?<PublishedClientInsights key={JSON.stringify([organizationId,detailCustomer,request.from,request.to])} organizationId={organizationId} customerId={detailCustomer} from={request.from} to={request.to} financialRevision={request.revision}/>:null}
+   {data&&!loading?<>
     <h4>Comparativo mensal</h4><div className="published-financial__table"><table><thead><tr><th>Competência</th><th>Publicações</th><th>ACR</th><th>ACL com honorários</th><th>Economia após honorários</th></tr></thead><tbody>{data.months.map(m=><tr key={m.month}><td>{m.month}</td><td>{m.publicationCount}</td><td>{m.totals?financialDisplay(m.totals.acr):'Sem publicação'}</td><td>{m.totals?financialDisplay(m.totals.aclAfterFees):'Não disponível'}</td><td>{m.totals?financialDisplay(m.totals.savingsAfterFees):'Não disponível'}</td></tr>)}</tbody></table></div>
     <h4>Publicações e ressalvas</h4><Button variant="secondary" aria-expanded={publicationsOpen} aria-controls={publicationsId} onClick={()=>setPublicationsOpen(v=>!v)}>{publicationsOpen?"Recolher publicações e ressalvas":"Mostrar publicações e ressalvas"} · {data.rows.length}</Button><div id={publicationsId} className="published-financial__publications" hidden={!publicationsOpen}>{data.rows.map(r=><article className="published-financial__publication" key={r.id}><h4>{r.customerName} · {r.month} · v{r.version} publicada</h4>{canPreview&&audience==='backoffice'?<p><Link href={'/backoffice/client-portal?customerId='+encodeURIComponent(r.customerId)}>Conferir visão do cliente</Link></p>:null}<p>Unidades: {r.units.map(u=>u.name||u.id).join(', ')}.</p><p>ACR {financialDisplay(r.amounts.acr)} · ACL com honorários {financialDisplay(r.amounts.aclAfterFees)} · economia {financialDisplay(r.amounts.savingsAfterFees)}.</p><p>Publicada em {new Date(r.publishedAt).toLocaleString('pt-BR')}. {r.publicationNote}</p><div><p><strong>Ressalvas e origem da versão</strong></p><ul>{r.reservations.map((note,i)=><li key={i}>{note}</li>)}</ul><p>Grupo: {r.id}<br/>Hash: <code>{r.payloadHash}</code></p></div></article>)}</div>
     <p className="published-financial__signature">Powered by Expert Energy</p>
-   </div>
-  </>:null}
+   </>:null}
+  </div>
  </section>;
 }
