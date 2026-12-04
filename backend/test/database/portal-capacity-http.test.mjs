@@ -16,16 +16,23 @@ const {PortalPreparedService}=require('../../src/modules/portal-prepared/portal-
 const {portalRequestScope,scopedPortalClient}=require('../../src/common/services/portal-customer-context.ts');
 const {JwtService}=require('@nestjs/jwt');
 const tools=createRequire(process.env.PORTAL_LOAD_TOOLS_PACKAGE??new URL('../load/package.json',import.meta.url));
-const {Pool}=tools('pg');
-const EmbeddedPostgres=(await import(pathToFileURL(tools.resolve('embedded-postgres')).href)).default;
+const {Pool,Client}=tools('pg');
+
 let cluster,pool,server,client,builds=0,reads=0;const output=process.env.PORTAL_LOAD_OUTPUT??fileURLToPath(new URL('../../../outputs/portal-load/',import.meta.url));
 mkdirSync(output,{recursive:true});
 const jwt=new JwtService({secret:randomBytes(32).toString('hex')});
 try{
+ // CI uses the disposable official PostgreSQL service. Refuse remote hosts,
+ // a different database name, and non-empty databases before creating fixtures.
+ const localDatabase=process.env.PORTAL_LOAD_DATABASE_URL;
+ if(localDatabase){const u=new URL(localDatabase);assert.ok(['127.0.0.1','localhost'].includes(u.hostname));assert.equal(u.pathname,'/portal_capacity_test');assert.equal(process.env.CI,'true');client=new Client({connectionString:localDatabase,connectionTimeoutMillis:15000});await client.connect();assert.equal((await client.query("SELECT count(*)::int n FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN('r','v','m')")).rows[0].n,0,'disposable database must be empty');}
+ else{
+ const EmbeddedPostgres=(await import(pathToFileURL(tools.resolve('embedded-postgres')).href)).default;
  // Localhost only, no global service or system user is created. Keep data for evidence.
  cluster=new EmbeddedPostgres({databaseDir:output+'/pg-'+randomUUID(),port:55493,user:'portal_test',password:randomBytes(32).toString('hex'),persistent:true,createPostgresUser:false,autoRehydrateSymlinks:true,postgresFlags:['-h','127.0.0.1','-c','max_connections=30','-c','shared_buffers=64MB','-c','lc_messages=C'],onLog:m=>console.log(String(m).slice(0,600)),onError:m=>console.error(String(m).slice(0,200))});
  console.log('Initializing isolated PostgreSQL');await cluster.initialise();await cluster.start();console.log('PostgreSQL ready');
- client=cluster.getPgClient('postgres','127.0.0.1');client.connectionParameters.connectionTimeoutMillis=15000;console.log('Connecting isolated client');await client.connect();console.log('Creating synthetic schema');await client.query('SET statement_timeout=30000');
+ client=cluster.getPgClient('postgres','127.0.0.1');client.connectionParameters.connectionTimeoutMillis=15000;console.log('Connecting isolated client');await client.connect();}
+ console.log('Creating synthetic schema');await client.query('SET statement_timeout=30000');
  const db={exec:s=>client.query(s),query:(s,p)=>client.query(s,p)};await prepareViewsFixture(db);console.log('Synthetic schema ready');
  // Exactly150 units and150 distinct external identities, with explicit current grants.
  await db.exec("UPDATE client_portal_licenses SET max_users=200 WHERE customer_id='a';DELETE FROM consumer_units WHERE id IN('a1','a2');UPDATE portal_customer_access SET active=false WHERE user_id<>'"+actor+"';");

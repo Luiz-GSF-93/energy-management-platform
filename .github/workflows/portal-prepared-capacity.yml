@@ -10,8 +10,20 @@ permissions:
   contents: read
 jobs:
   prepared-capacity:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: portal_test
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: portal_capacity_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U portal_test -d portal_capacity_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,6 +43,7 @@ jobs:
       - run: node backend/test/database/portal-capacity-http.test.mjs
         env:
           PORTAL_LOAD_OUTPUT: ${{ runner.temp }}/portal-capacity
+          PORTAL_LOAD_DATABASE_URL: postgresql://portal_test:synthetic-ci-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/portal_capacity_test
       - run: npm ci --ignore-scripts
         working-directory: frontend
       - run: npx tsc --noEmit --incremental false

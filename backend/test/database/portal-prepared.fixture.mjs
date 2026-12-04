@@ -44,7 +44,7 @@ export async function prepareFixture(db){
 export async function prepareViewsFixture(db){
  await prepareFixture(db);
  await db.exec(`
- ALTER TABLE eva_closing_publications ADD COLUMN month text,ADD COLUMN closing_id uuid;
+ ALTER TABLE eva_closing_publications ADD COLUMN closing_id uuid;ALTER TABLE eva_assisted_closing_versions ADD COLUMN month text;
  CREATE TABLE monthly_energy_settlements(organization_id text,customer_id text,month date,status text,validation_status text,financial_format text,financial_group_id uuid,version_number integer,financial_hash text,financial_payload jsonb,published_at timestamptz);
  CREATE TABLE licenses(organization_id text PRIMARY KEY,active boolean);
  INSERT INTO licenses VALUES('org',true),('foreign',true);
@@ -81,7 +81,7 @@ export async function prepareViewsFixture(db){
  await db.exec('UPDATE portal_scope.routines SET source_hash=portal_scope.function_signature(original_oid)');
  await db.exec(fs.readFileSync(migrations+'20261389_portal_unit_capacity.sql','utf8'));
  await db.exec(`INSERT INTO consumer_units SELECT 'unit-'||i,'org','a','Unit '||i,'number-'||i,'ACTIVE' FROM generate_series(1,150)i;
- INSERT INTO eva_closing_publications(organization_id,customer_id,projection,month) VALUES('org','a','{}','2026-01');`);
+ INSERT INTO eva_assisted_closing_versions(id,organization_id,customer_id,report,month) VALUES('11111111-1111-4111-8111-111111111111','org','a','{}','2026-01');INSERT INTO eva_closing_publications(organization_id,customer_id,projection,closing_id) VALUES('org','a','{}','11111111-1111-4111-8111-111111111111');`);
  await db.exec(fs.readFileSync(migrations+'20261390_portal_prepared_views.sql','utf8'));
  if(process.env.PORTAL_TEST_RUNTIME_WITNESS!=='false')await db.exec(fs.readFileSync(migrations+'20261391_portal_runtime_witness.sql','utf8'));
 }

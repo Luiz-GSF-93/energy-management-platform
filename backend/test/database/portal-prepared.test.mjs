@@ -27,7 +27,7 @@ try{
  await assert.rejects(()=>view(actor,{from:'2026-01',to:'2026-12',unknown:'x'}),e=>e.code==='22023');checks++;
  await assert.rejects(()=>view(actor,{from:'2026-01',to:'2027-01'}),e=>e.code==='22023');checks++;
  await db.exec("UPDATE licenses SET active=false WHERE organization_id='org'");await assert.rejects(()=>view(),e=>e.code==='42501');checks++;await db.exec("UPDATE licenses SET active=true WHERE organization_id='org'");
- await db.exec("UPDATE roles SET permissions='[]' WHERE id='reader'");await assert.rejects(()=>view(),e=>e.code==='42501');checks++;await db.exec(`UPDATE roles SET permissions='["3ebadd32-6f30-459e-8ed3-0d2843d89946"]' WHERE id='reader'`);
+ await db.exec("UPDATE roles SET permissions=NULL WHERE id='reader'");await assert.rejects(()=>view(),e=>e.code==='42501');checks++;await db.exec("UPDATE roles SET permissions='[]' WHERE id='reader'");await assert.rejects(()=>view(),e=>e.code==='42501');checks++;await db.exec(`UPDATE roles SET permissions='["3ebadd32-6f30-459e-8ed3-0d2843d89946"]' WHERE id='reader'`);
  await db.exec(`UPDATE client_portal_licenses SET modules='["reports"]' WHERE customer_id='a'`);await assert.rejects(()=>view(actor,{year:'2026'},'prices'),e=>e.code==='42501');checks++;
  await db.exec(`UPDATE client_portal_licenses SET modules='["reports","forecasts","energy_prices"]' WHERE customer_id='a'`);
  ok((await view()).state==='PREPARING','transactional source invalidation prevents old response');

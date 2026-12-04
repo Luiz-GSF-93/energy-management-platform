@@ -20,7 +20,7 @@ DECLARE s jsonb;m record;b jsonb;old text;ids text[];scoped boolean;ctx jsonb:=p
  IF EXISTS(SELECT 1 FROM portal_scope.routines WHERE source_hash IS DISTINCT FROM portal_scope.function_signature(original_oid)) THEN RAISE EXCEPTION 'Portal source revision changed' USING ERRCODE='55000';END IF;
  SELECT om.*,r.permissions INTO m FROM public.organization_members om JOIN public.roles r ON r.organization_id=om.organization_id AND r.id=om.role_id AND r.scope='organization' AND r.name='consulta'
  WHERE om.organization_id=p_org AND om.user_id::text=p_actor AND om.role_id::text=p_role AND upper(om.status)='ACTIVE' AND om.affiliation_type='external';
- IF NOT FOUND OR NOT(m.permissions ? '3ebadd32-6f30-459e-8ed3-0d2843d89946') THEN RAISE EXCEPTION 'Portal delegate unavailable' USING ERRCODE='42501';END IF;
+ IF NOT FOUND OR NOT coalesce(m.permissions ? '3ebadd32-6f30-459e-8ed3-0d2843d89946',false) THEN RAISE EXCEPTION 'Portal delegate unavailable' USING ERRCODE='42501';END IF;
  -- Scoped bridge has just resolved this exact grant in the same transaction.
  IF ctx->>'enabled'='true' AND ctx->>'organizationId'=p_org AND ctx->>'userId'=p_actor AND ctx->>'roleId'=p_role AND (p_customer IS NULL OR ctx->>'customerId'=p_customer) THEN s:=ctx;
  ELSE s:=public.portal_customer_scope(p_org,p_actor,p_role,p_customer);END IF;
@@ -151,7 +151,7 @@ DECLARE g public.portal_prepared_generations;m record;s jsonb;ids text[];y text;
   BEGIN s:=public.portal_prepared_identity(g.organization_id,m.actor,m.role,g.customer_id,NULL);EXCEPTION WHEN SQLSTATE '42501' THEN CONTINUE;END;
   SELECT array_agg(u->>'id' ORDER BY u->>'id') INTO ids FROM jsonb_array_elements(s->'units')u;
   cohort:=md5(to_jsonb(ids)::text);IF cohort=ANY(seen) THEN CONTINUE;END IF;seen:=array_append(seen,cohort);
-  FOR y IN SELECT DISTINCT year FROM (SELECT to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY') AS year UNION ALL SELECT left(month::text,4) FROM public.eva_closing_publications WHERE organization_id=g.organization_id AND customer_id=g.customer_id UNION ALL SELECT left(month::text,4) FROM public.monthly_energy_settlements WHERE organization_id=g.organization_id AND customer_id=g.customer_id AND status='PUBLISHED') years WHERE year ~ '^20[0-9]{2}$' LOOP
+  FOR y IN SELECT DISTINCT year FROM (SELECT to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY') AS year UNION ALL SELECT left(v.month::text,4) FROM public.eva_closing_publications p JOIN public.eva_assisted_closing_versions v ON v.organization_id=p.organization_id AND v.id=p.closing_id WHERE p.organization_id=g.organization_id AND p.customer_id=g.customer_id UNION ALL SELECT left(month::text,4) FROM public.monthly_energy_settlements WHERE organization_id=g.organization_id AND customer_id=g.customer_id AND status='PUBLISHED') years WHERE year ~ '^20[0-9]{2}$' LOOP
    FOR k IN SELECT value FROM jsonb_array_elements_text(p_kinds) LOOP
     IF NOT coalesce(s->'modules' ? CASE k WHEN 'prices' THEN 'energy_prices' WHEN 'planning' THEN 'forecasts' ELSE 'reports' END,false) THEN CONTINUE;END IF;
     q:=CASE k WHEN 'planning' THEN '{}'::jsonb WHEN 'prices' THEN jsonb_build_object('year',y) ELSE jsonb_build_object('from',y||'-01','to',y||'-12') END;
