@@ -34,6 +34,15 @@ try{
  for(const month of ['2026-05-01','2026-07-01']){b=copy();b.financial.tables.documents.push({...doc('distribution','u1',month),document_type:'INVOICE_DISTRIBUTOR'});ok(!await compare(b),'current and historical distributor evidence stays strict');}
  b=copy();const future={...doc('duplicate','u1','2026-10-01'),document_type:'INVOICE_DISTRIBUTOR'};b.financial.tables.documents.push(future,structuredClone(future));ok(!await compare(b),'ambiguous duplicate parent retained');
  b=copy();b.financial.tables.documents.push({...doc('future','u1','2026-10-01'),document_type:'INVOICE_DISTRIBUTOR'});const saved=structuredClone(b);b.financial.tables.documents[1].reference_month='2026-07-01';ok(!await compare(b,'UNIT',saved),'future distributor moved into current period invalidates');
+ for(const table of ['calculation_monthly_inputs','management_fee_allocations','calculation_parameters']){
+  for(const month of ['2026-05','2026-07','2026-10']){
+   b=copy();b.financial.tables[table]=[];b.financial.tables.management_contracts=[{id:'contract',organization_id:'org',customer_id:'client'}];const saved=structuredClone(b);
+   const future={id:'future',organization_id:'org',customer_id:'client',consumer_unit_id:'u1',contract_id:'contract',month,start_date:month+'-01',end_date:month+'-28'};b.financial.tables[table].push(future);
+   ok(await compare(b,'UNIT',saved)===(month>'2026-07'),'only strictly future '+table+month);
+   ok(await compare(b,'CUSTOMER',saved)===(month>'2026-07'),'consolidated future '+table+month);
+   if(month==='2026-10')for(const key of ['organization_id','customer_id',...(table==='management_fee_allocations'?['contract_id']:['consumer_unit_id'])]){const old=future[key];future[key]='foreign';ok(!await compare(b,'UNIT',saved),'foreign future remains strict '+table+key);future[key]=old;}
+  }
+ }
  for(const scope of ['BAD',null])ok(!await compare(a,scope),'invalid scope');
  assert.deepEqual((await db.query("SELECT proacl::text,provolatile,prosecdef FROM pg_proc WHERE oid='eva_closing_sources_match(jsonb,jsonb,text,text)'::regprocedure")).rows,acl.rows);checks++;
  for(const role of ['anon','authenticated','service_role'])ok(!(await db.query("SELECT has_function_privilege($1,'eva_closing_sources_match(jsonb,jsonb,text,text)','EXECUTE') v",[role])).rows[0].v,'private ACL '+role);

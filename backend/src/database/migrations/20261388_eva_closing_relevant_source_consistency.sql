@@ -41,6 +41,26 @@ BEGIN
   AND p_saved#>'{financial,tables,consumer_units}'=p_current#>'{financial,tables,consumer_units}' THEN
   FOR side IN 1..2 LOOP
    snapshot:=CASE side WHEN 1 THEN p_saved ELSE p_current END;
+   -- Monthly inputs, fee exceptions and parameters starting in a future month
+   -- cannot change an earlier closing. Keep shared contracts and prior evidence.
+   FOREACH table_name IN ARRAY ARRAY['calculation_monthly_inputs','management_fee_allocations','calculation_parameters'] LOOP
+    IF jsonb_typeof(snapshot#>array['financial','tables',table_name])='array' THEN
+     SELECT coalesce(jsonb_agg(entry ORDER BY ordinal),'[]') INTO filtered
+     FROM jsonb_array_elements(snapshot#>array['financial','tables',table_name]) WITH ORDINALITY AS items(entry,ordinal)
+     WHERE NOT coalesce(jsonb_typeof(entry)='object'
+      AND entry->>'organization_id'=org AND entry->>'customer_id'=customer
+      AND CASE WHEN table_name='management_fee_allocations' THEN
+       jsonb_typeof(snapshot#>'{financial,tables,management_contracts}')='array'
+       AND EXISTS(SELECT 1 FROM jsonb_array_elements(snapshot#>'{financial,tables,management_contracts}')contract
+        WHERE contract->>'id'=entry->>'contract_id' AND contract->>'organization_id'=org AND contract->>'customer_id'=customer)
+      ELSE EXISTS(SELECT 1 FROM jsonb_array_elements(snapshot#>'{financial,tables,consumer_units}')u
+       WHERE u->>'id'=entry->>'consumer_unit_id' AND u->>'organization_id'=org AND u->>'customer_id'=customer) END
+      AND CASE WHEN table_name='calculation_parameters' THEN
+       entry->>'start_date' ~ '^(20|21)[0-9]{2}-(0[1-9]|1[0-2])-01$' AND left(entry->>'start_date',7)>closing_month
+      ELSE entry->>'month' ~ '^(20|21)[0-9]{2}-(0[1-9]|1[0-2])$' AND entry->>'month'>closing_month END,false);
+     snapshot:=jsonb_set(snapshot,array['financial','tables',table_name],filtered);
+    END IF;
+   END LOOP;
    ignored_doc_ids:=ARRAY[]::text[];
    IF jsonb_typeof(snapshot#>'{financial,tables,documents}')='array' THEN
     SELECT coalesce(array_agg(d->>'id'),ARRAY[]::text[]) INTO ignored_doc_ids
