@@ -1,12 +1,13 @@
 import {PortalPreparedService} from '../../portal-prepared/portal-prepared.service';
-import {cents} from './published-financial-summary';
+import {preparedQuery} from '../../portal-prepared/portal-prepared.model';
+import {aggregate,cents} from './published-financial-summary';
 import {consolidatePublishedComposition} from '../../portal-insights/portal-composition-summary';
 import {normalizePublishedDetail} from '../../portal-insights/portal-legacy-detail';
 import {clientPublishedInsight} from '../../portal-insights/portal-insights.model';
 import {resolvePortalUnits} from '../../../common/services/portal-selected-units';
 import {evaPublication,latestPublications,publicFinancialCharts} from './eva-approved-publications';
 import {financialAnalytics,compareFinancialAnalytics} from './financial-analytics';
-import {Optional,Injectable,BadRequestException,ConflictException,ForbiddenException,InternalServerErrorException,NotFoundException,UnauthorizedException} from '@nestjs/common';
+import {Optional,Injectable,BadRequestException,ConflictException,ForbiddenException,InternalServerErrorException,NotFoundException,ServiceUnavailableException,UnauthorizedException} from '@nestjs/common';
 import {SupabaseService} from '../../../services/supabase.service';
 import {LicensesService} from '../../licenses/services/licenses.service';
 import {TenantContext} from '../../../common/interfaces/tenant-context.interface';
@@ -198,7 +199,33 @@ export class FinancialSettlementsService {
   if(await this.portalCustomer(t)!==customerId)throw new ForbiddenException('O vínculo mudou durante a consulta.');
   return t.portalCustomerScope?publications.map((p:any)=>portalPublicationUnits(p,t.portalCustomerScope!.units.map(u=>u.id))).filter(Boolean):publications;
  }
- async portalFinancial(input:PortalFinancialQueryDto,t:TenantContext){if(this.prepared?.enabled())await this.licenses.requireEntitlement(t.organizationId,'free_market_management');return this.prepared?this.prepared.serve(t,'financial',{...input},()=>this.portalFinancialLive(input,t)):this.portalFinancialLive(input,t);}
+ async portalFinancial(input:PortalFinancialQueryDto,t:TenantContext){
+  if(!this.prepared?.enabled())return this.portalFinancialLive(input,t);
+  await this.licenses.requireEntitlement(t.organizationId,'free_market_management');
+  const query=preparedQuery('financial',{...input});
+  const {from,to}=query,year=from.slice(0,4);
+  const annual={...query,from:`${year}-01`,to:`${year}-12`};
+  if(to.startsWith(year)&&(from!==annual.from||to!==annual.to)){
+   try{
+    // The prepared read checks the current grant for the same unit selection.
+    const snapshot=await this.prepared.serve(t,'financial',annual,()=>this.portalFinancialLive(annual,t)) as Awaited<ReturnType<FinancialSettlementsService['portalFinancialLive']>>;
+    return this.limitPreparedFinancialPeriod(snapshot,from,to);
+   }catch(error){
+    if(!(error instanceof ServiceUnavailableException)||typeof error.getResponse()!=='object'||(error.getResponse() as {code?:string}).code!=='PORTAL_VIEW_PREPARING')throw error;
+   }
+  }
+  return this.prepared.serve(t,'financial',query,()=>this.portalFinancialLive(input,t));
+ }
+ private limitPreparedFinancialPeriod(snapshot:Awaited<ReturnType<FinancialSettlementsService['portalFinancialLive']>>,from:string,to:string){
+  const inPeriod=({month}:{month:string})=>month>=from&&month<=to;
+  const rows=snapshot.rows.filter(inPeriod),months=snapshot.months.filter(inPeriod);
+  const selectionCoverage='selectionCoverage' in snapshot&&snapshot.selectionCoverage;
+  return {...snapshot,
+   period:{...snapshot.period,from,to},rows,months,charts:publicFinancialCharts({months}),
+   publicationCount:rows.length,customerCount:new Set(rows.map(row=>row.customerId)).size,
+   unitMonthCount:rows.reduce((total,row)=>total+row.units.length,0),totals:aggregate(rows.map(row=>row.amounts)),
+   ...(selectionCoverage?{selectionCoverage:{...selectionCoverage,months:selectionCoverage.months.filter(inPeriod)}}:{})};
+ }
  private async portalFinancialLive(input:PortalFinancialQueryDto,t:TenantContext){
   const customerId=await this.portalCustomer(t),d=await validateWriteDto(PortalFinancialQueryDto,input);
   const unitIds=await resolvePortalUnits(this.client(),t,d.unitIds);

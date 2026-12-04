@@ -4,7 +4,9 @@ export const PREPARED_FORMAT='portal-prepared/1';
 export type PreparedKind='financial'|'composition'|'usage'|'prices'|'planning';
 const allowed:Record<PreparedKind,string[]>={financial:['from','to','unitIds'],composition:['from','to','unitId','unitIds','month','months'],usage:['from','to','unitId','unitIds'],prices:['year','unitId','unitIds'],planning:['unitIds']};
 export function preparedQuery(kind:PreparedKind,value:any):Record<string,string>{
- if(!allowed[kind]||!value||Array.isArray(value)||Object.getPrototypeOf(value)!==Object.prototype||Object.keys(value).some(k=>!allowed[kind].includes(k)))throw new BadRequestException('Filtros do Portal inválidos.');
+ const prototype=value&&typeof value==='object'?Object.getPrototypeOf(value):undefined;
+ // Express's simple query parser returns an object with a null prototype.
+ if(!allowed[kind]||(prototype!==Object.prototype&&prototype!==null)||Object.keys(value).some(k=>!allowed[kind].includes(k)))throw new BadRequestException('Filtros do Portal inválidos.');
  const query:Record<string,string>={};
  for(const key of Object.keys(value).sort())if(value[key]!==undefined){if(typeof value[key]!=='string')throw new BadRequestException('Filtros do Portal inválidos.');query[key]=value[key];}
  if(query.unitId&&query.unitIds)throw new BadRequestException('Selecione unidade ou conjunto de unidades.');
