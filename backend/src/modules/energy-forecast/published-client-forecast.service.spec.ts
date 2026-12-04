@@ -23,6 +23,17 @@ describe('client published forecast projection',()=>{
  });
  it('does not render validated-only versions',async()=>{row.publishedAt=null;await expect(service.list(t)).rejects.toThrow('Integridade');});
  it('requires both existing entitlements',async()=>{licenses.mockRejectedValue(new Error('license'));await expect(service.list(t)).rejects.toThrow('license');expect(rpc).not.toHaveBeenCalled();});
+ it('uses only the selected units from the current ready planning snapshot',async()=>{
+  const scope={customerId:'customer',units:[{id:'unit'},{id:'other'}]};
+  const serve=jest.fn().mockResolvedValue({rows:[{unitId:'unit'},{unitId:'other'}],currentPlanning:[{unitId:'unit'},{unitId:'other'}],consolidatedAnnual:{all:true}});
+  const prepared={enabled:()=>true,register:jest.fn(),serve};
+  const forecast=new PublishedClientForecastService({getClient:()=>({rpc})} as any,{requireEntitlement:licenses} as any,{get:()=> 'true'} as any,undefined,prepared as any);
+  const scoped={...t,portalCustomerScope:scope};
+  await expect(forecast.list(scoped,'unit')).resolves.toEqual({rows:[{unitId:'unit'}],currentPlanning:[{unitId:'unit'}],selectedUnitIds:['unit']});
+  expect(serve).toHaveBeenCalledTimes(1);expect(serve.mock.calls[0][2]).toEqual({});expect(rpc).not.toHaveBeenCalled();
+  await expect(forecast.list(scoped,'foreign')).rejects.toMatchObject({status:403});
+  expect(serve).toHaveBeenCalledTimes(1);
+ });
  it('returns an empty list without synthetic data',async()=>{rpc.mockImplementation(async(name)=>({data:name==='energy_forecast_client_sources'?{customerId:'customer',units:[]}:{customerId:'customer',rows:[]},error:null}));expect(await service.list(t)).toEqual({rows:[],currentPlanning:[]});});
  it('calculates without a manual forecast and exposes only aggregate planning data',async()=>{
   const publications=Array.from({length:12},(_,i)=>({customerId:'customer',unitId:'unit',month:new Date(Date.UTC(2025,9+i,1)).toISOString().slice(0,7),publicationId:'p'+i,sourceHash:'a'.repeat(64),publishedAt:'2026-10-01T00:00:00Z',fields:[{key:'consumptionTotal',value:'30000'},{key:'consumptionPeak',value:'1000'},{key:'consumptionOffPeak',value:'29000'}],tariffLines:[{component:'TE',billedDays:'30'},{component:'TE',billedDays:'30'}]}));

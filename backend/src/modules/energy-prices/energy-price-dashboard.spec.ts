@@ -1,9 +1,24 @@
-import {energyPriceDashboard} from './energy-price-dashboard';
+import {energyPriceDashboard,preparedEnergyPriceFacts} from './energy-price-dashboard';
+import {EnergyPriceService} from './energy-price.service';
 import {reviewDigest} from '../contracts/services/review-snapshots.service';
 const units=[{id:'u1',name:'Unit 1',customerId:'c1',customerName:'Client'},{id:'u2',name:'Unit 2',customerId:'c1',customerName:'Client'}];
 const baseline={state:'AVAILABLE',submarket:'SE_CO',annualKwh:'12000',annualGrossTe:'7200.00',annualNetTe:'3600.00',contractNetBrlMwh:'225.50'};
 function source(){const preparations=Object.fromEntries(units.map((u,i)=>[u.id,{measurements:{validatedVersion:{measurements:{consumptionPeak:'100',consumptionOffPeak:'900',consumptionTotal:'1000'}}},contractSupplierCost:{status:'READY',month:'2026-01',requirements:[],taxTreatment:'GROSS',totalAmount:i?'400.00':'200.00'},operationalComposition:{scenarios:[{scenario:'ACL',status:'AVAILABLE',supplier:i?'400.00':'200.00'}]}}]));const payload={sources:{organizationId:'o1',customerId:'c1',month:'2026-01'},financial:{status:'AVAILABLE',units},preparations};return {units,customerId:'c1',studies:[],baselines:units.map(u=>({unitId:u.id,payload:baseline})),financial:units.map(u=>({unitId:u.id,month:'2026-01',payload,hash:reviewDigest(payload)})),pld:[{month:'2026-01',submarket:'SE_CO',value:'180.123456'}],canPublish:false};}
 describe('scoped price dashboard',()=>{
+ it('uses safe prepared unit facts for a new filter and does not reveal the internal snapshot',async()=>{
+  const facts=preparedEnergyPriceFacts('o1',source(),true);
+  expect(JSON.stringify(facts)).not.toMatch(/preparations|financial_payload|validatedVersion/);
+  const serve=jest.fn().mockResolvedValue({...energyPriceDashboard('o1',2026,source(),true),preparedPriceFacts:facts});
+  const prepared={enabled:()=>true,register:jest.fn(),serve};
+  const pricing=new EnergyPriceService({} as any,{requireEntitlement:jest.fn()} as any,prepared as any);
+  const context={organizationId:'o1',role:'consulta',userId:'u',roleId:'reader',portalCustomerScope:{customerId:'c1',units}} as any;
+  const response=await pricing.read({year:'2026',unitId:'u2'},context,true);
+  expect(response.units).toEqual([units[1]]);expect(response.months[0]).toMatchObject({acl:'400.00',pld:'180.12',totalUnits:1});
+  expect(response).not.toHaveProperty('preparedPriceFacts');
+  expect(serve).toHaveBeenCalledTimes(1);expect(serve.mock.calls[0][2]).toEqual({year:'2026'});
+  await expect(pricing.read({year:'2026',unitId:'foreign'},context,true)).rejects.toMatchObject({status:403});
+  expect(serve).toHaveBeenCalledTimes(1);
+ });
  it('weights published PLD by modern invoice consumption even without a legacy supplier tax base',()=>{const s:any=source();s.workspaceV2=true;s.baselines=[];s.financial=[];s.submarkets=units.map((u,i)=>({unitId:u.id,month:'2026-01',submarket:i?'S':'SE_CO'}));s.evaDetails=units.map((u,i)=>({unitId:u.id,customerId:'c1',month:'2026-01',prices:{kwh:i?'3000':'1000',acrNet:'400.00',aclNet:null,aclObserved:'200.00'}}));s.pld=[{month:'2026-01',submarket:'SE_CO',value:'100'},{month:'2026-01',submarket:'S',value:'300'}];expect(energyPriceDashboard('o1',2026,s,true).months[0]).toMatchObject({pld:'250.00',acl:'200.00',scorePercent:null});});
 
  it('shows observed supplier price and official PLD without an annual study, but never a net score without tax evidence',()=>{const s:any=source();s.workspaceV2=true;s.baselines=[];s.submarkets=units.map(u=>({unitId:u.id,month:'2026-01',submarket:'SE_CO'}));s.evaDetails=units.map(u=>({unitId:u.id,customerId:'c1',month:'2026-01',prices:{kwh:'1000',acrNet:'400.00',aclNet:null,aclObserved:'200.00'}}));const r=energyPriceDashboard('o1',2026,s,true);expect(r.months[0]).toMatchObject({acr:'400.00',acl:'200.00',pld:'180.12',scorePercent:null,taxBasis:'UNKNOWN',aclVsPldPercent:'11.04'});expect(r.aclAverage).toBe('200.00');});
