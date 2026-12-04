@@ -83,5 +83,15 @@ try{
  job=await claim();await db.exec("UPDATE consumer_units SET name=name||' backfill' WHERE id='a1'");
  ok((await view()).state==='PREPARING','publication change immediately hides the prior generation during backfill');
  ok(!(await finish(job,{preparedUnitFacts:{}})).accepted,'superseded generation cannot publish backfill');
+ await db.exec('DELETE FROM public.portal_prepared_views');
+ const prices={year:'2026'};await view(actor,prices,'prices');job=await claim();
+ ok(job.kind==='prices'&&(await finish(job,{display:'published'})).accepted,'existing annual prices ready');
+ await db.exec(readFileSync(new URL('../../src/database/migrations/20261393_portal_price_facts_backfill.sql',import.meta.url),'utf8'));
+ job=await claim();ok(job.kind==='prices','worker claims old annual price snapshot');
+ ok((await view(actor,prices,'prices')).payload.display==='published','price refresh leaves the current ready snapshot readable');
+ ok(!(await finish(job,{preparedUnitFacts:{}})).accepted,'price backfill requires the price facts marker');
+ await db.exec('UPDATE public.portal_prepared_views SET next_attempt=now()');job=await claim();
+ ok((await finish(job,{preparedPriceFacts:{},display:'published'})).accepted,'price facts complete the background refresh');
+ ok((await claim())===null,'completed price backfill is not claimed twice');
  console.log('Portal prepared SQL: '+checks+' checks passed');
 }catch(e){console.error(JSON.stringify({message:e.message,code:e.code,where:e.where,position:e.position,internalPosition:e.internalPosition}));process.exitCode=1;}finally{await db.close();}

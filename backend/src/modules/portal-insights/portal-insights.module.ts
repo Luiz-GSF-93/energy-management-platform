@@ -1,5 +1,6 @@
 import {PortalPreparedService} from '../portal-prepared/portal-prepared.service';
-import {resolvePortalUnits} from '../../common/services/portal-selected-units';
+import {preparedQuery} from '../portal-prepared/portal-prepared.model';
+import {resolvePortalUnits,selectedPortalUnits} from '../../common/services/portal-selected-units';
 import {feeCents,feeMoney} from '../contracts/services/management-fee';
 import {consolidatePublishedComposition} from './portal-composition-summary';
 import {normalizePublishedDetail} from './portal-legacy-detail';
@@ -13,16 +14,33 @@ export class PortalInsightsService {
  constructor(private db:SupabaseService,@Optional() private prepared?:PortalPreparedService){prepared?.register('composition',(t,q)=>this.readLive(t,q.from,q.to,q.unitId,q.month,q.months,q.unitIds));}
  async read(t:TenantContext,from:string,to:string,unitId?:string,month?:string,months?:string,unitIds?:string):Promise<Awaited<ReturnType<PortalInsightsService['readLive']>>>{
   if(!this.prepared?.enabled())return this.readLive(t,from,to,unitId,month,months,unitIds);
-  const base=await this.prepared.serve(t,'composition',{from,to,unitId,month,months,unitIds},()=>this.readLive(t,from,to,unitId,month,months,unitIds));
-  const db=this.db.getClient(),corrections=await db.rpc('portal_waste_correction_action',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_action:'read',p_body:{from,to,...(unitId?{unitId}:{})}});
+  const base=await this.readPrepared(t,{from,to,unitId,month,months,unitIds});
+  const db=this.db.getClient(),scope={from,to,...(unitId?{unitId}:{})};
+  const identity={p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId};
+  const [corrections,evidence]=await Promise.all([
+   db.rpc('portal_waste_correction_action',{...identity,p_action:'read',p_body:scope}),
+   process.env.PORTAL_PAYMENT_DECLARATIONS_ENABLED==='true'?db.rpc('portal_presentation_action',{...identity,p_action:'payment_evidence',p_id:null,p_body:scope}):null,
+  ]);
   if(corrections.error||!Array.isArray(corrections.data))throw new InternalServerErrorException('Histórico de correções indisponível.');
   const visible=corrections.data.filter((c:any)=>base.rows.some((r:any)=>r.publicationId===c.publicationId&&r.unitId===c.unitId&&r.sourceHash===c.sourceHash&&r.indicators.some((i:any)=>i.key===c.key&&i.amount===c.amount)));
-  let payments:any[]=[];
-  if(process.env.PORTAL_PAYMENT_DECLARATIONS_ENABLED==='true'){
-   const r=await db.rpc('portal_presentation_action',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_action:'payment_evidence',p_id:null,p_body:{from,to,...(unitId?{unitId}:{})}});
-   if(r.error||!Array.isArray(r.data))throw new InternalServerErrorException('Declarações do cliente indisponíveis.');payments=r.data.filter((p:any)=>base.rows.some((r:any)=>r.unitId===p.unitId&&r.month===p.month));
-  }
+  if(evidence&&(evidence.error||!Array.isArray(evidence.data)))throw new InternalServerErrorException('Declarações do cliente indisponíveis.');
+  const payments=evidence?.data.filter((p:any)=>base.rows.some((r:any)=>r.unitId===p.unitId&&r.month===p.month))??[];
   return {...base,corrections:visible,correctionTotal:feeMoney(visible.filter((c:any)=>c.corrected===true).reduce((n:bigint,c:any)=>n+feeCents(c.amount),0n)),paymentDeclarations:payments,paymentNotice:'Declaração do cliente com autoria/data; não é confirmação bancária, comprovante de quitação ou baixa financeira.'};
+ }
+ private async readPrepared(t:TenantContext,input:{from:string;to:string;unitId?:string;month?:string;months?:string;unitIds?:string}){
+  const {from,to,unitId,month,months,unitIds}=preparedQuery('composition',input),scope=t.portalCustomerScope,year=from.slice(0,4);
+  if(!scope||!to.startsWith(year))return this.prepared!.serve(t,'composition',input,()=>this.readLive(t,from,to,unitId,month,months,unitIds));
+  const units=selectedPortalUnits(unitIds,scope.units.map(unit=>unit.id),unitId);
+  const annual={from:`${year}-01`,to:`${year}-12`};
+  const snapshot=await this.prepared!.serve(t,'composition',annual,()=>this.readLive(t,annual.from,annual.to)) as Awaited<ReturnType<PortalInsightsService['readLive']>>;
+  if(snapshot.organizationId!==t.organizationId||snapshot.customerId!==scope.customerId||snapshot.from!==annual.from||snapshot.to!==annual.to)throw new ForbiddenException('Escopo dos componentes divergente.');
+  if(!units&&!month&&!months&&from===annual.from&&to===annual.to)return snapshot;
+  const allowedMonths=month?[month]:months?.split(',');
+  const inPeriod=snapshot.rows.filter(row=>row.month>=from&&row.month<=to);
+  const rows=inPeriod.filter(row=>(!units||units.includes(row.unitId))&&(!allowedMonths||allowedMonths.includes(row.month)));
+  const availableMonths=unitId?[...new Set(inPeriod.filter(row=>row.unitId===unitId).map(row=>row.month))].sort():snapshot.availableMonths.filter(value=>value>=from&&value<=to);
+  const availableUnits=from===annual.from&&to===annual.to?snapshot.availableUnits:[...new Map(inPeriod.map(row=>[row.unitId,{id:row.unitId,name:row.name}])).values()];
+  return {...snapshot,from,to,availableMonths,availableUnits,rows,consolidated:consolidatePublishedComposition(rows)};
  }
  private async readLive(t:TenantContext,from:string,to:string,unitId?:string,month?:string,months?:string,unitIds?:string){
   if(t.role!=='consulta'||t.accessMode||!t.organizationId||!t.userId||!t.roleId)throw new ForbiddenException('Use o Portal do cliente.');

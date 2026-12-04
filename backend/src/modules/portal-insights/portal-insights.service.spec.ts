@@ -44,6 +44,19 @@ describe('published client insight authorization',()=>{
 
 describe('published composition month selection',()=>{
  const tenant:any={organizationId:'org',userId:'user',roleId:'role',role:'consulta'};
+ it('filters a ready annual response without queueing a unit-month response',async()=>{
+  const scope={customerId:'client',units:[{id:'a'},{id:'b'}]};
+  const t={...tenant,portalCustomerScope:scope},from='2026-01',to='2026-12';
+  const rows=[{unitId:'a',month:'2026-01'},{unitId:'b',month:'2026-01'},{unitId:'a',month:'2026-02'}].map(row=>({...row,composition:[{key:'fees',label:'Honorários',amount:'10.00'}]}));
+  const serve=jest.fn().mockResolvedValue({organizationId:'org',customerId:'client',from,to,rows,availableMonths:['2026-01','2026-02'],availableUnits:scope.units});
+  const service=new PortalInsightsService({getClient:()=>({rpc:jest.fn().mockResolvedValue({data:[]})})} as any,{register:jest.fn(),enabled:()=>true,serve} as any);
+  const result=await service.read(t,'2026-01','2026-02','a','2026-02');
+  expect(result.rows).toEqual([rows[2]]);
+  expect(result.consolidated).toMatchObject([{amount:'10.00'}]);
+  expect(serve).toHaveBeenCalledTimes(1);expect(serve.mock.calls[0][2]).toEqual({from,to});
+  await expect(service.read(t,from,to,'outside')).rejects.toMatchObject({status:403});
+  expect(serve).toHaveBeenCalledTimes(1);
+ });
  it('filters nonconsecutive months on the server and scopes corrections to visible publications',async()=>{
   const rows=['2026-03','2026-04','2026-09'].map((month,i)=>({customerId:'client',month,unitId:'unit',publicationId:'p'+i,sourceHash:'a'.repeat(64),name:'Unit',invoice:'100.00',supplier:'40.00',financial:{aclAfterFees:'150.00',fees:'10.00'}}));
   const rpc=jest.fn().mockResolvedValueOnce({data:{enabled:true,organizationId:'org',customerId:'client'}}).mockResolvedValueOnce({data:rows}).mockResolvedValueOnce({data:[]});

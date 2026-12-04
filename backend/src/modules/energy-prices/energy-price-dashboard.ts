@@ -2,16 +2,10 @@ import {feeCents,feeMoney} from '../contracts/services/management-fee';
 import {reviewDigest} from '../contracts/services/review-snapshots.service';
 import {observedPriceComparisons,pldSpreadScenarios} from './pld-spread';
 import {baselineFromStudy,decimal,quantity,specificPrice,indicativePrice} from './energy-price-score';
-export function energyPriceDashboard(org:string,year:number,data:any,portal:boolean){
+export function preparedEnergyPriceFacts(org:string,data:any,portal:boolean){
  if(!Array.isArray(data.units)||!Array.isArray(data.studies)||!Array.isArray(data.baselines)||!Array.isArray(data.financial)||!Array.isArray(data.pld)||portal&&data.studies.length)throw Error('Fontes de preço fora do escopo.');
  const units=data.units as {id:string;name:string;customerId:string;customerName:string}[];
  if(data.customerId&&units.some(u=>u.customerId!==data.customerId))throw Error('Unidade de outro cliente.');
- const published=new Map(data.baselines.map((b:any)=>[b.unitId,b.payload]));
- const baselines=units.map(u=>{const p:any=published.get(u.id);if(p)return {unitId:u.id,published:true,baseline:p,study:null};
- const study=portal?null:data.studies.find((s:any)=>s.unitId===u.id);return {unitId:u.id,published:false,baseline:study?baselineFromStudy(study.body.result):{state:'PENDING',reason:'Referência anual ainda não publicada.'},study:study?{id:study.id,hash:study.hash,version:study.version,reviewed:study.reviewed}:null};});
- const complete=units.length>0&&baselines.every(b=>b.baseline.state==='AVAILABLE');
- let acr:string|null=null,acrNet:string|null=null;
- if(complete){const volume=baselines.reduce((a,b)=>a+decimal(b.baseline.annualKwh),0n);acr=specificPrice(baselines.reduce((a,b)=>a+feeCents(b.baseline.annualGrossTe),0n),volume);if(baselines.every(b=>b.baseline.annualNetTe!==null))acrNet=specificPrice(baselines.reduce((a,b)=>a+feeCents(b.baseline.annualNetTe),0n),volume);}
  const prices=data.financial.map((f:any)=>{
  if(!units.some(u=>u.id===f.unitId))throw Error('Publicação de outra unidade.');
  const p=f.payload;if(!p||reviewDigest(p)!==f.hash||p.sources?.organizationId!==org||p.sources?.customerId!==data.customerId||p.sources?.month!==f.month||p.financial?.status!=='AVAILABLE'||!p.financial.units?.some((u:any)=>u.id===f.unitId))throw Error('Integridade da apuração publicada indisponível.');
@@ -36,8 +30,28 @@ export function energyPriceDashboard(org:string,year:number,data:any,portal:bool
  }
  return {unitId:f.unitId,month:f.month,gross:null,net:null,kwh:quantity(volume),reason:'Tributos específicos do fornecedor exigem segregação antes deste indicador.'};
  });
+ return {
+  customerId:data.customerId,units,studies:data.studies,baselines:data.baselines,prices,pld:data.pld,
+  evaDetails:(data.evaDetails??[]).map(({unitId,customerId,month,prices}:any)=>({unitId,customerId,month,prices})),
+  submarkets:data.submarkets??[],unitMarketReferences:data.unitMarketReferences??[],
+  workspaceV2:data.workspaceV2,canPublish:data.canPublish,
+ };
+}
+export function energyPriceDashboard(org:string,year:number,data:any,portal:boolean){
+ return renderPreparedEnergyPrices(org,year,preparedEnergyPriceFacts(org,data,portal),portal);
+}
+export function renderPreparedEnergyPrices(org:string,year:number,data:ReturnType<typeof preparedEnergyPriceFacts>,portal:boolean){
+ const {units,prices}=data;
+ const published=new Map(data.baselines.map((b:any)=>[b.unitId,b.payload]));
+ const baselines=units.map(u=>{const p:any=published.get(u.id);if(p)return {unitId:u.id,published:true,baseline:p,study:null};
+ const study=portal?null:data.studies.find((s:any)=>s.unitId===u.id);return {unitId:u.id,published:false,baseline:study?baselineFromStudy(study.body.result):{state:'PENDING',reason:'Referência anual ainda não publicada.'},study:study?{id:study.id,hash:study.hash,version:study.version,reviewed:study.reviewed}:null};});
+ const complete=units.length>0&&baselines.every(b=>b.baseline.state==='AVAILABLE');
+ let acr:string|null=null,acrNet:string|null=null;
+ if(complete){const volume=baselines.reduce((a,b)=>a+decimal(b.baseline.annualKwh),0n);acr=specificPrice(baselines.reduce((a,b)=>a+feeCents(b.baseline.annualGrossTe),0n),volume);if(baselines.every(b=>b.baseline.annualNetTe!==null))acrNet=specificPrice(baselines.reduce((a,b)=>a+feeCents(b.baseline.annualNetTe),0n),volume);}
+ const pricesByUnitMonth=new Map<string,(typeof prices)[number]>();
+ for(const price of prices){const key=price.unitId+'|'+price.month;if(!pricesByUnitMonth.has(key))pricesByUnitMonth.set(key,price);}
  const months=Array.from({length:12},(_,i)=>{
- const month=year+'-'+String(i+1).padStart(2,'0'),selected=units.map(u=>prices.find((p:any)=>p.unitId===u.id&&p.month===month)),covered=units.length>0&&selected.every(p=>p?.gross!==null&&p?.gross!==undefined&&p?.kwh);
+ const month=year+'-'+String(i+1).padStart(2,'0'),selected=units.map(u=>pricesByUnitMonth.get(u.id+'|'+month)),covered=units.length>0&&selected.every(p=>p?.gross!==null&&p?.gross!==undefined&&p?.kwh);
  const volume=covered?selected.reduce((n:bigint,p:any)=>n+decimal(p.kwh),0n):0n;
  let acl=covered?specificPrice(selected.reduce((n:bigint,p:any)=>n+feeCents(p.gross),0n),volume):null;
  let scoreAcl=acl;let monthAcr=acr,taxBasis='GROSS',priceNotice='Referência anual ACR e compra ACL com tributos explícitos.';
