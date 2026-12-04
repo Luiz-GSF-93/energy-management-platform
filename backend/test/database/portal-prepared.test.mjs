@@ -1,4 +1,5 @@
 import {PGlite} from '@electric-sql/pglite';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {prepareViewsFixture,actor,other} from './portal-prepared.fixture.mjs';
 const db=new PGlite();let checks=0;const ok=(v,m)=>{assert.ok(v,m);checks++};
@@ -66,5 +67,21 @@ try{
  await assert.rejects(()=>db.query("SELECT portal_customer_scope('org',$1,'reader','a')",[actor]),e=>e.code==='42501');checks++;
  await db.exec("DELETE FROM consumer_units WHERE id='capacity-501'");
  await assert.rejects(()=>db.query("UPDATE portal_customer_access SET unit_ids=ARRAY(SELECT 'u'||i FROM generate_series(1,501)i) WHERE customer_id='a'"),e=>e.code==='23514');checks++;
+ await db.exec('DELETE FROM public.portal_prepared_views');
+ await view();job=await claim();ok((await finish(job)).accepted,'existing annual snapshot ready');
+ await db.exec(readFileSync(new URL('../../src/database/migrations/20261392_portal_financial_facts_backfill.sql',import.meta.url),'utf8'));
+ ok((await db.query('SELECT portal_scope.runtime_valid() v')).rows[0].v,'backfill migration reseals the source witness');
+ ok((await view()).payload.total==='152.00','backfill scheduling does not interrupt ready reads');
+ job=await claim();ok(Boolean(job),'worker automatically claims old annual payload');
+ ok((await view()).payload.total==='152.00','same-generation view keeps serving during backfill');
+ ok(!(await finish(job)).accepted,'older worker cannot clear the facts backfill');
+ ok((await view()).payload.total==='152.00','failed refresh keeps ready payload available');
+ await db.exec('UPDATE public.portal_prepared_views SET next_attempt=now()');
+ job=await claim();ok((await finish(job,{total:'152.00',preparedUnitFacts:{}})).accepted,'prepared facts complete the background refresh');
+ ok((await claim())===null,'completed annual snapshot is not claimed again');
+ await db.exec('UPDATE public.portal_prepared_views SET refresh_financial_facts=true');
+ job=await claim();await db.exec("UPDATE consumer_units SET name=name||' backfill' WHERE id='a1'");
+ ok((await view()).state==='PREPARING','publication change immediately hides the prior generation during backfill');
+ ok(!(await finish(job,{preparedUnitFacts:{}})).accepted,'superseded generation cannot publish backfill');
  console.log('Portal prepared SQL: '+checks+' checks passed');
 }catch(e){console.error(JSON.stringify({message:e.message,code:e.code,where:e.where,position:e.position,internalPosition:e.internalPosition}));process.exitCode=1;}finally{await db.close();}

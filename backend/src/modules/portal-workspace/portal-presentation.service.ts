@@ -1,4 +1,5 @@
 import {PortalPreparedService} from '../portal-prepared/portal-prepared.service';
+import {preparedQuery} from '../portal-prepared/portal-prepared.model';
 import {selectedPortalUnits} from '../../common/services/portal-selected-units';
 import {Optional,BadRequestException,ConflictException,ForbiddenException,Injectable,ServiceUnavailableException} from '@nestjs/common';
 import {SupabaseService} from '../../services/supabase.service';
@@ -15,9 +16,9 @@ export function invoiceDueDate(raw:any){
  const [d,m,y]=values[0].split('/'),iso=`${y}-${m}-${d}`,date=new Date(iso+'T12:00:00Z');
  return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===iso?iso:null;
 }
-export function publishedUsage(rows:any[],org:string,unitIds:string[],from:string,to:string){
+function publishedUsageSources(rows:any[],org:string,unitIds:string[],from:string,to:string){
  const seen=new Set<string>();
- const sources=rows.map(r=>{
+ return rows.map(r=>{
   const key=r.unitId+'|'+r.month;
   if(!unitIds.includes(r.unitId)||typeof r.month!=='string'||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(r.month)||r.month<from||r.month>to||seen.has(key))throw new ConflictException('Fontes publicadas divergentes.');seen.add(key);
   let fields:Record<string,unknown>;
@@ -29,6 +30,8 @@ export function publishedUsage(rows:any[],org:string,unitIds:string[],from:strin
    demand:number(fields.demandSingle),demandPeak:number(fields.demandPeak),demandOffPeak:number(fields.demandOffPeak),
    contracted:number(fields['unit:contracted_demand']),contractedPeak:number(fields['unit:contracted_demand_peak']),contractedOffPeak:number(fields['unit:contracted_demand_off_peak'])};
  });
+}
+function summarizePublishedUsage(sources:ReturnType<typeof publishedUsageSources>,unitIds:string[],from:string,to:string){
  type UsageMonth={month:string;coveredUnits:number;expectedUnits:number;available:Record<string,number|null>;coverage:Record<string,number>}&Record<'peak'|'offPeak'|'demand'|'demandPeak'|'demandOffPeak'|'contracted'|'contractedPeak'|'contractedOffPeak',number|null>;
  const months:UsageMonth[]=[];let cursor=from;
  while(cursor<=to){const selected=sources.filter(r=>r.month===cursor),complete=selected.length===unitIds.length&&unitIds.length>0;
@@ -46,6 +49,9 @@ export function publishedUsage(rows:any[],org:string,unitIds:string[],from:strin
  }).filter(c=>c.contracted!==null||c.months>0);
  return {months,cards,sources,notice:'Consumo em kWh; demanda medida e contratada em kW. Somente versões aprovadas e publicadas. Utilização ponderada = soma das demandas medidas / soma das demandas contratadas dos mesmos meses e unidades. Lacunas não representam zero. Demanda faturada não substitui demanda medida. Soma das demandas mensais das unidades não comprova pico simultâneo.'};
 }
+export function publishedUsage(rows:any[],org:string,unitIds:string[],from:string,to:string){
+ return summarizePublishedUsage(publishedUsageSources(rows,org,unitIds,from,to),unitIds,from,to);
+}
 @Injectable()
 export class PortalPresentationService{
  constructor(private db:SupabaseService,@Optional() private prepared?:PortalPreparedService){prepared?.register('usage',(t,q)=>this.usageLive(t,q));}
@@ -61,7 +67,22 @@ export class PortalPresentationService{
  }
  async invoice(t:TenantContext,id:string){const r=await this.action(t,'invoice',id);return {id:r.id,dueDate:invoiceDueDate(r.raw),declaration:r.declaration,notice:'Pagamento informado pelo cliente; não equivale a confirmação bancária ou baixa financeira.'};}
  async declare(t:TenantContext,id:string,body:unknown){const r=await this.action(t,'declare',id,body);return {id:r.id,declaration:r.declaration};}
- async usage(t:TenantContext,q:Record<string,string>){return this.prepared?this.prepared.serve(t,'usage',q,()=>this.usageLive(t,q)):this.usageLive(t,q);}
+ async usage(t:TenantContext,q:Record<string,string>){
+  if(!this.prepared?.enabled())return this.usageLive(t,q);
+  const query=preparedQuery('usage',q),scope=t.portalCustomerScope;
+  const {from,to}=query,year=from.slice(0,4);
+  if(!scope||scope.units.length===1||!to.startsWith(year))return this.prepared.serve(t,'usage',query,()=>this.usageLive(t,query));
+  const allowed=scope.units.map(({id})=>id);
+  const selection=selectedPortalUnits(query.unitIds,allowed,query.unitId);
+  const annual={from:`${year}-01`,to:`${year}-12`};
+  const snapshot=await this.prepared.serve(t,'usage',annual,()=>this.usageLive(t,annual)) as Awaited<ReturnType<PortalPresentationService['usageLive']>> & {preparedView?:unknown};
+  // The prepared RPC rechecks the current customer and grant revision in the same read.
+  if(snapshot.organizationId!==t.organizationId||snapshot.customerId!==scope.customerId||snapshot.from!==annual.from||snapshot.to!==annual.to||snapshot.unitId!==null)throw new ForbiddenException('O vínculo mudou.');
+  if(!selection&&from===annual.from&&to===annual.to)return snapshot;
+  const units=selection??allowed,selected=new Set(units);
+  const facts=snapshot.sources.filter(source=>selected.has(source.unitId)&&source.month>=from&&source.month<=to);
+  return {...snapshot,from,to,unitId:query.unitId??(query.unitIds&&units.length===1?units[0]:null),...summarizePublishedUsage(facts,units,from,to)};
+ }
  private async usageLive(t:TenantContext,q:Record<string,string>){
   if(Object.keys(q).some(k=>!['from','to','unitId','unitIds'].includes(k)))throw new BadRequestException('Filtros inválidos.');
   const identity=await this.action(t,'identity');

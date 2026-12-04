@@ -13,6 +13,8 @@ const require=createRequire(import.meta.url),ts=require('typescript');
 require('reflect-metadata');
 require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,experimentalDecorators:true,emitDecoratorMetadata:true,esModuleInterop:true}}).outputText,f);
 const {PortalPreparedService}=require('../../src/modules/portal-prepared/portal-prepared.service.ts');
+const {PortalPresentationService}=require('../../src/modules/portal-workspace/portal-presentation.service.ts');
+const {FinancialSettlementsService}=require('../../src/modules/contracts/services/financial-settlements.service.ts');
 const {portalRequestScope,scopedPortalClient}=require('../../src/common/services/portal-customer-context.ts');
 const {JwtService}=require('@nestjs/jwt');
 const tools=createRequire(process.env.PORTAL_LOAD_TOOLS_PACKAGE??new URL('../load/package.json',import.meta.url));
@@ -46,13 +48,20 @@ try{
   assert.match(name,/^[a-z_]+$/);const keys=Object.keys(args??{});for(const k of keys)assert.match(k,/^p_[a-z_]+$/);
   try{const r=await pool.query(`SELECT public.${name}(${keys.map((k,i)=>k+'=> $'+(i+1)).join(',')}) AS data`,keys.map(k=>typeof args[k]==='object'&&args[k]!==null?JSON.stringify(args[k]):args[k]));return {data:r.rows[0].data,error:null};}catch(e){return {data:null,error:{code:e.code,message:e.message}};}
  }};
- const service=new PortalPreparedService({getClient:()=>{const s=portalRequestScope.getStore();return s?scopedPortalClient(adapter,s):adapter;}});
+ const database={getClient:()=>{const s=portalRequestScope.getStore();return s?scopedPortalClient(adapter,s):adapter;}};
+ const service=new PortalPreparedService(database);
  process.env.PORTAL_PREPARED_VIEWS_ENABLED='true';
  const unitRows=(await db.query("SELECT id,name FROM consumer_units WHERE customer_id='a' ORDER BY id")).rows;
  // Synthetic published facts. Real production algorithms are checked separately;
  // this load exercise measures ready-view transport/auth, not OCR or raw CCEE.
  const payload={rows:unitRows.map(u=>({id:u.id,name:u.name,months:Array.from({length:12},(_,i)=>({month:'2026-'+String(i+1).padStart(2,'0'),consumptionKwh:'1000.000',acr:'500.00',acl:'400.00',savings:'100.00'}))})),totals:{consumptionKwh:'1800000.000',acr:'900000.00',acl:'720000.00',savings:'180000.00'}};
- const kinds=['financial','composition','usage','prices','planning'];for(const kind of kinds)service.register(kind,async()=>{builds++;return payload;});process.env.PORTAL_CLIENT_WORKSPACE_ENABLED='true';process.env.ENERGY_FORECAST_ENABLED='true';
+ const yearPeriod={from:'2027-01',to:'2027-12'},selectedPeriod={from:'2027-08',to:'2027-08'};
+ const unitFacts=unitRows.map((u,i)=>({...u,acr:'500.00',aclBeforeFees:'350.00',totalFees:'50.00',aclAfterFees:'400.00',savingsAfterFees:'100.00',demand:i+1}));
+ const months=Array.from({length:12},(_,i)=>({month:'2027-'+String(i+1).padStart(2,'0')}));
+ const financePayload={organizationId:'org',customerId:'a',period:{...yearPeriod,customerId:'a'},rows:months.map(({month})=>({id:month,month,customerId:'a',units:unitRows})),months,preparedUnitFacts:Object.fromEntries(months.map(({month})=>[month,unitFacts]))};
+ const usagePayload={organizationId:'org',customerId:'a',...yearPeriod,unitId:null,sources:months.flatMap(({month})=>unitFacts.map(({id,demand})=>({month,unitId:id,publicationId:'synthetic',sourceHash:'synthetic',peak:100,offPeak:900,demand,demandPeak:null,demandOffPeak:null,contracted:200,contractedPeak:null,contractedOffPeak:null})))};
+ const kinds=['financial','composition','usage','prices','planning'];for(const kind of kinds)service.register(kind,async(_tenant,filters)=>{builds++;return filters.from===yearPeriod.from?(kind==='usage'?usagePayload:financePayload):payload;});process.env.PORTAL_CLIENT_WORKSPACE_ENABLED='true';process.env.ENERGY_FORECAST_ENABLED='true';
+ const financial=new FinancialSettlementsService(database,{requireEntitlement:async()=>{}},service),usage=new PortalPresentationService(database,service);
  const t=id=>({organizationId:'org',userId:id,roleId:'reader',role:'consulta',scope:'organization',permissions:['3ebadd32-6f30-459e-8ed3-0d2843d89946'],email:''});
  const query={from:'2026-01',to:'2026-12'};
  await assert.rejects(()=>service.serve(t(actor),'financial',query,()=>{throw Error('HTTP must not compute');}),e=>e.status===503);
@@ -60,10 +69,14 @@ try{
  // Every HTTP call verifies a unique JWT and resolves current scope before RPC.
  server=createServer(async(req,res)=>{try{
   const token=req.headers.authorization?.replace(/^Bearer /,'');const claim=jwt.verify(token,{algorithms:['HS256']});
-  const kind=req.url.slice(1)||'financial',filters=kind==='prices'?{year:'2026'}:kind==='planning'?{}:query;
+  const request=new URL(req.url,'http://127.0.0.1'),kind=request.pathname.slice(1)||'financial',filters=kind==='prices'?{year:'2026'}:kind==='planning'?{}:query;
   const ctx=t(claim.sub),scopeResult=await adapter.rpc('portal_customer_scope',{p_org:ctx.organizationId,p_actor:ctx.userId,p_role:ctx.roleId,p_customer:'a'});
   if(scopeResult.error)throw Object.assign(Error('revoked'),{status:403});ctx.portalCustomerScope=scopeResult.data;
-  const result=await portalRequestScope.run(scopeResult.data,()=>service.serve(ctx,kind,filters,()=>{throw Error('HTTP must not compute');}));reads++;res.writeHead(200,{'content-type':'application/json','cache-control':'private, no-store'});res.end(JSON.stringify(result));
+  const result=await portalRequestScope.run(scopeResult.data,()=>{
+   if(kind==='unit-finance')return financial.portalFinancial({...selectedPeriod,unitIds:request.searchParams.get('unit')},ctx);
+   if(kind==='unit-usage')return usage.usage(ctx,{...selectedPeriod,unitIds:request.searchParams.get('unit')});
+   return service.serve(ctx,kind,filters,()=>{throw Error('HTTP must not compute');});
+  });reads++;res.writeHead(200,{'content-type':'application/json','cache-control':'private, no-store'});res.end(JSON.stringify(result));
  }catch(e){res.writeHead(e.status??500);res.end(JSON.stringify({error:e.message}));}});
  await new Promise(r=>server.listen({port:0,host:'127.0.0.1',backlog:2048},r));const url='http://127.0.0.1:'+server.address().port;
  const tokens=users.map(sub=>jwt.sign({sub},{expiresIn:'10m',algorithm:'HS256'}));
@@ -78,8 +91,25 @@ try{
  for(const kind of kinds.slice(1)){const q=kind==='prices'?{year:'2026'}:kind==='planning'?{}:query;await assert.rejects(()=>service.serve(t(users[1]),kind,q,()=>{throw Error('no compute');}),e=>e.status===503);await service.runOnce();}
  const mixed=[];let mixedErrors=0;const beforeMixedBuilds=builds;
  await Promise.all(tokens.slice(1).concat(tokens[1]).map(async token=>{for(const kind of kinds){const start=performance.now();try{const r=await fetch(url+'/'+kind,{headers:{authorization:'Bearer '+token}});assert.equal(r.status,200);const data=await r.json();assert.equal(data.rows.length,150);assert.deepEqual(data.totals,payload.totals);}catch(e){mixedErrors++;if(mixedErrors<3)console.error(e.message,e.cause?.code??'');}finally{mixed.push(performance.now()-start);}}}));
- mixed.sort((a,b)=>a-b);assert.equal(mixedErrors,0);assert.equal(builds,beforeMixedBuilds);
- const report={environment:'Local isolated PostgreSQL, synthetic fixtures, HTTP/JWT and real prepared-view service; not a production capacity certification',postgres:(await db.query('select version() v')).rows[0].v,concurrentHttpClients:150,distinctUsers:150,units:150,months:12,requests:timings.length,errors,maxInFlight:maxActive,poolMax:12,buildsForWarmReads:0,mixedSections:{httpInFlight:150,browserClients:150,sectionsPerBrowser:5,requests:mixed.length,errors:mixedErrors,p95Ms:mixed[Math.floor(mixed.length*.95)],builderCalls:builds-beforeMixedBuilds},p50Ms:timings[Math.floor(timings.length*.5)],p95Ms:timings[Math.floor(timings.length*.95)],p99Ms:timings[Math.floor(timings.length*.99)],elapsedMs:elapsed,requestsPerSecond:timings.length/(elapsed/1000),responseBytes:Buffer.byteLength(JSON.stringify(payload)),revokedUserRejected:true,productionUntouched:true};
+ mixed.sort((a,b)=>a-b);const mixedBuilds=builds-beforeMixedBuilds;assert.equal(mixedErrors,0);assert.equal(mixedBuilds,0);
+ // One durable snapshot per section/grant cohort, then 100 distinct unit filters.
+ for(const kind of ['financial','usage']){await assert.rejects(()=>service.serve(t(users[1]),kind,yearPeriod,()=>{throw Error('HTTP must not compute');}),e=>e.status===503);await service.runOnce();}
+ const beforeUnitBuilds=builds,countViews=async()=>(await db.query('SELECT count(*)::int AS n FROM portal_prepared_views')).rows[0].n;
+ const beforeUnitViews=await countViews(),unitSections={};
+ for(const route of ['unit-finance','unit-usage']){
+  const times=await Promise.all(unitFacts.slice(0,100).map(async({id,demand},index)=>{
+   const tick=performance.now(),response=await fetch(url+'/'+route+'?unit='+encodeURIComponent(id),{headers:{authorization:'Bearer '+tokens[index+1]}}),data=await response.json();
+   assert.equal(response.status,200,JSON.stringify(data));assert.ok(!('preparedUnitFacts' in data));
+   if(route==='unit-finance'){assert.deepEqual(data.rows[0].units.map(u=>u.id),[id]);assert.equal(data.totals.savingsAfterFees,'100.00');}
+   else{assert.deepEqual(data.sources.map(u=>u.unitId),[id]);assert.equal(data.months[0].demand,demand);}
+   return performance.now()-tick;
+  }));
+  times.sort((a,b)=>a-b);unitSections[route]={requests:times.length,p95Ms:times[Math.ceil(times.length*.95)-1]};
+ }
+ assert.equal(await countViews(),beforeUnitViews);assert.equal(builds,beforeUnitBuilds);
+ assert.equal((await fetch(url+'/unit-finance?unit=foreign',{headers:{authorization:'Bearer '+tokens[1]}})).status,403);
+ const report={environment:'Local isolated PostgreSQL, synthetic fixtures, HTTP/JWT and real prepared-view service; not a production capacity certification',postgres:(await db.query('select version() v')).rows[0].v,concurrentHttpClients:150,distinctUsers:150,units:150,months:12,requests:timings.length,errors,maxInFlight:maxActive,poolMax:12,buildsForWarmReads:0,mixedSections:{httpInFlight:150,browserClients:150,sectionsPerBrowser:5,requests:mixed.length,errors:mixedErrors,p95Ms:mixed[Math.floor(mixed.length*.95)],builderCalls:mixedBuilds},p50Ms:timings[Math.floor(timings.length*.5)],p95Ms:timings[Math.floor(timings.length*.95)],p99Ms:timings[Math.floor(timings.length*.99)],elapsedMs:elapsed,requestsPerSecond:timings.length/(elapsed/1000),responseBytes:Buffer.byteLength(JSON.stringify(payload)),revokedUserRejected:true,productionUntouched:true};
+ report.unitFilters={concurrentUsers:100,readyUnits:unitFacts.length,readyMonths:months.length,newViews:0,workerBuilds:0,sections:unitSections};
  writeFileSync(output+'/load-result.json',JSON.stringify(report,null,2));console.log(JSON.stringify(report));
 
 }catch(e){console.error('Load test failed',e?.message??String(e),e?.code??'');process.exitCode=1;}finally{if(server)await new Promise(r=>server.close(r));if(pool)await pool.end();if(client)await client.end();if(cluster?.process&&cluster.process.exitCode===null){const dir=resolve(cluster.options.databaseDir);assert.ok(dir.startsWith(resolve(output)+sep));const ctl=join(dirname(tools.resolve('@embedded-postgres/windows-x64')),'..','native','bin','pg_ctl.exe');try{execFileSync(ctl,['-D',dir,'-m','fast','-w','-t','15','stop'],{windowsHide:true,stdio:'pipe'});}catch(e){if(cluster.process.exitCode===null){console.error('Isolated PostgreSQL cleanup failed',e.message);process.exitCode=1;await cluster.stop();}}cluster.process=undefined;}if(cluster?.process?.exitCode!==null&&cluster)cluster.process=undefined;if(cluster)await cluster.stop();}
