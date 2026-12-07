@@ -71,8 +71,16 @@ export function cceePlanningObservation(scope:Scope,source:any):Observation|null
 /** Input is service-authorized; only aggregate forecast values leave the backend. */
 export function automaticPlanning(scope:Scope,sources:any,publications:any[],at:string,seed?:any,weather?:any){
  if(['organizationId','customerId','unitId'].some(k=>sources[k]!==scope[k as keyof Scope]))throw Error('SOURCE_SCOPE_INVALID');
- const invoice=invoicePlanningHistory(scope,sources.invoice),actual=new Map<string,Observation>();
- for(const a of invoice.rows)actual.set(a.month,a);
+ const invoices=Array.isArray(sources.invoices)?sources.invoices:sources.invoice?[sources.invoice]:[];
+ if(invoices.length>8)throw Error('INVOICE_SOURCE_LIMIT');
+ const actual=new Map<string,Observation>(),unresolved=new Set<string>();
+ for(const source of invoices){
+  const history=invoicePlanningHistory(scope,source);
+  // Sources arrive newest first. Older statements only fill uncovered months.
+  for(const a of history.rows)if(!actual.has(a.month))actual.set(a.month,a);
+  for(const issue of history.pending)unresolved.add(issue);
+ }
+ const invoicePending=[...unresolved].filter(issue=>!actual.has(issue.slice(0,7)));
  // Previously reviewed precise history takes precedence over rounded invoice history.
  for(const a of seed?.actual??[])actual.set(a.month,a);
  const cutoff=publications.map(p=>p.month).sort().at(-1)??seed?.asOfMonth;
@@ -84,16 +92,16 @@ export function automaticPlanning(scope:Scope,sources:any,publications:any[],at:
  const year=portalPlanningYear(cutoff,at);
  const annual=(future?:{month:string;predictedKwh:string;expansionKwh:string}[])=>{
   const comparison=annualPlanning(scope,body.actual,usable,cutoff,sourceOrigins,body.expansions,at,year,future);
-  comparison.pending.push(...invoice.pending);
+  comparison.pending.push(...invoicePending);
   return comparison;
  };
  let plan:ReturnType<typeof publicationPlanning>;
  try{plan=publicationPlanning(body,usable,at,weather);}catch(e){
   const message=e instanceof Error?e.message:'';
   if(!/^HISTORY_(12_TO_36_REQUIRED|GAP_DUPLICATE_OR_FUTURE)$/.test(message))throw e;
-  return {annualComparison:annual(),state:'SOURCE_PENDING' as const,pending:invoice.pending.length?invoice.pending:['São necessários pelo menos 12 meses consecutivos de consumo e dias documentados para calcular a projeção.'],sources:[]};
+  return {annualComparison:annual(),state:'SOURCE_PENDING' as const,pending:invoicePending.length?invoicePending:['São necessários pelo menos 12 meses consecutivos de consumo e dias documentados para calcular a projeção.'],sources:[]};
  }
- if(plan.state!=='AVAILABLE')return {...plan,annualComparison:annual(),pending:[...plan.pending,...invoice.pending]};
+ if(plan.state!=='AVAILABLE')return {...plan,annualComparison:annual(),pending:[...plan.pending,...invoicePending]};
  const annualComparison=annual(plan.current.future);
  const origin=plan.current.actual.map((a:any)=>({month:a.month,kind:ccee.has(a.month)?'CCEE_FINAL':usable.some(p=>p.month===a.month)?'PUBLISHED_CONSUMPTION':seed?.actual?.some((s:any)=>s.month===a.month)?'REVIEWED_HISTORY':'PUBLISHED_INVOICE_HISTORY'}));
  return {...plan,annualComparison,sourceFingerprint:reportHash({planning:plan.sourceFingerprint,origin,ccee:[...ccee.values()].map(a=>a.evidence.hash)}),origins:origin};

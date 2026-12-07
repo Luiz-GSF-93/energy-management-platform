@@ -36,7 +36,7 @@ export default function ClientPortalContent({entitlement,invoices=false}:{entitl
  {workspace&&allowed('reports')?<PortalUsageChart/>:null}
  {allowed('reports')?<div id="financeiro"><PublishedFinancialDashboard key={'financial:'+key} audience="client" organizationId={context.currentOrganization.id} organizationName={context.currentOrganization.name||context.currentOrganization.id}/></div>:null}
  {allowed('energy_prices')?<div id="precos"><EnergyPriceDashboard key={'price:'+key} audience="client" organizationId={context.currentOrganization.id}/></div>:null}
- {allowed('forecasts')?<div id="previsao"><PublishedForecastDashboard key={'forecast:'+key}/></div>:null}
+ {allowed('forecasts')?<div id="previsao"><PublishedForecastDashboard key={'forecast:'+key} canAskEva={!!allowed('bot')}/></div>:null}
  {allowed('bot')?<div id="bot-energy"><BotEnergyReports key={'bot:'+key} audience="client"/></div>:null}
  {license.enabled&&!license.modules?.length?<Alert>Nenhum módulo foi incluído na licença do Portal. Solicite a conferência à equipe de gestão.</Alert>:null}</>;
  return workspace?<PortalUnitScope organizationId={context.currentOrganization.id}>{content}</PortalUnitScope>:content;
