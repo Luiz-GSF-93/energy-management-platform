@@ -72,7 +72,7 @@ export function cceePlanningObservation(scope:Scope,source:any):Observation|null
 export function automaticPlanning(scope:Scope,sources:any,publications:any[],at:string,seed?:any,weather?:any){
  if(['organizationId','customerId','unitId'].some(k=>sources[k]!==scope[k as keyof Scope]))throw Error('SOURCE_SCOPE_INVALID');
  const invoices=Array.isArray(sources.invoices)?sources.invoices:sources.invoice?[sources.invoice]:[];
- if(invoices.length>8)throw Error('INVOICE_SOURCE_LIMIT');
+ if(invoices.length>12)throw Error('INVOICE_SOURCE_LIMIT');
  const actual=new Map<string,Observation>(),unresolved=new Set<string>();
  for(const source of invoices){
   const history=invoicePlanningHistory(scope,source);
