@@ -5,7 +5,7 @@ export type Scope = { organizationId: string; customerId: string; unitId: string
 export type Evidence = Scope & { id: string; revision: number; hash: string; validatedBy: string; validatedAt: string };
 export type Observation = { month: string; consumptionKwh: string; billedDays: number; evidence: Evidence };
 export type Expansion = { startMonth: string; endMonth: string; monthlyKwh: string; evidence: Omit<Evidence, 'validatedBy' | 'validatedAt'> & { recordedBy: string; recordedAt: string; justification: string } };
-export type ForecastInput = Scope & { asOfMonth: string; observations: Observation[]; expansions: Expansion[] };
+export type ForecastInput = Scope & { asOfMonth: string; observations: Observation[]; expansions: Expansion[]; forecastYear?: number };
 type Method = 'MONTHLY_MEAN_DAILY' | 'LINEAR_DAILY' | 'SEASONAL_DAILY';
 const scale = 1000000n;
 export function quantity(value: string): bigint {
@@ -43,6 +43,9 @@ const rounded = (value: number) => {
 };
 export function calculateConsumptionForecast(input: ForecastInput) {
   const cutoff = monthIndex(input.asOfMonth);
+  const measuredYear = Math.floor(cutoff / 12);
+  const year = input.forecastYear ?? measuredYear;
+  if (!Number.isInteger(year) || year < measuredYear || year > measuredYear + 1) throw Error('FORECAST_YEAR_INVALID');
   if (!Array.isArray(input.observations) || input.observations.length < 12 || input.observations.length > 36 || !Array.isArray(input.expansions) || input.expansions.length > 100) throw Error('HISTORY_12_TO_36_REQUIRED');
   const rows = [...input.observations].sort((a, b) => monthIndex(a.month) - monthIndex(b.month));
   const sourceKeys = new Set<string>();
@@ -85,8 +88,7 @@ export function calculateConsumptionForecast(input: ForecastInput) {
     return !previous || quantity(score.maeKwh) < quantity(previous.maeKwh) ? score.method : best;
   }, 'MONTHLY_MEAN_DAILY');
   const future: { month: string; baselineKwh: string; expansionKwh: string; predictedKwh: string; days: number; averageBasis?: 'SAME_MONTH'|'AVAILABLE_PERIOD'; averageSourceMonths?:string[] }[] = [];
-  const year = Math.floor(cutoff / 12);
-  for (let index = cutoff + 1; index <= year * 12 + 11; index++) {
+  for (let index = Math.max(cutoff + 1, year * 12); index <= year * 12 + 11; index++) {
     const days = new Date(Date.UTC(year, index % 12 + 1, 0)).getUTCDate();
     const average = selected === 'MONTHLY_MEAN_DAILY' ? monthlyAverage(daily,rows.map(r=>r.month),monthName(index)) : null;
     const baseline = rounded(predict(daily, selected, index - cutoff,rows.map(r=>r.month)) * days);
@@ -97,7 +99,7 @@ export function calculateConsumptionForecast(input: ForecastInput) {
   return {
     formulaVersion: FORECAST_FORMULA_VERSION, status: 'PRELIMINARY' as const,
     organizationId: input.organizationId, customerId: input.customerId, unitId: input.unitId,
-    asOfMonth: input.asOfMonth, method: selected, historyMonths: rows.length,
+    asOfMonth: input.asOfMonth, ...(year !== measuredYear ? {forecastYear:year} : {}), method: selected, historyMonths: rows.length,
     averagingPolicy:{version:MONTHLY_AVERAGE_VERSION,minimumSameMonthObservations:SAME_MONTH_MINIMUM,fallback:'AVAILABLE_PERIOD'},
     actual: rows, future, scores, expansions: input.expansions,
     observedYearKwh: decimal(observed), futureKwh: decimal(future.reduce((n, r) => n + quantity(r.predictedKwh), 0n)),

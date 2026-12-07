@@ -4,6 +4,11 @@ import {applyClimateCycle} from './climate-cycle';
 import {reportHash} from '../reports/report.projection';
 import {historicalContractingScenario} from './historical-contracting';
 
+export function portalPlanningYear(cutoff:string,calculatedAt:string){
+ const calendarYear=Number(new Intl.DateTimeFormat('en',{year:'numeric',timeZone:'America/Sao_Paulo'}).format(new Date(calculatedAt)));
+ return Math.max(Number(cutoff.slice(0,4)),calendarYear);
+}
+
 /** Recalculates a read-only planning view. Never mutates a published forecast or closing. */
 export function publicationPlanning(body:any,publications:any[],calculatedAt:string,weatherRequest?:any){
  const scope={organizationId:body.organizationId,customerId:body.customerId,unitId:body.unitId};
@@ -27,10 +32,12 @@ export function publicationPlanning(body:any,publications:any[],calculatedAt:str
  if(pending.length)return {state:'SOURCE_PENDING' as const,pending,sources};
  const sorted=[...observations.values()].sort((a,b)=>a.month.localeCompare(b.month)).slice(-36),asOfMonth=sorted.at(-1)?.month;
  if(!asOfMonth)throw Error('Histórico indisponível.');
- const input={...scope,asOfMonth,observations:sorted,expansions:body.expansions};
+ const forecastYear=portalPlanningYear(asOfMonth,calculatedAt);
+ if(forecastYear>Number(asOfMonth.slice(0,4))+1)return {state:'SOURCE_PENDING' as const,pending:['Histórico publicado antigo para o ano atual. A equipe deve conferir a continuidade das medições.'],sources};
+ const input={...scope,asOfMonth,observations:sorted,expansions:body.expansions,forecastYear};
  const base=calculateConsumptionForecast(input);let current:any={...base,weatherStatus:'NOT_REQUESTED',climateAssessment:null};
  // Reuse only a compatible, previously authorized weather snapshot. No network calls.
- if(body.weather&&weatherRequest&&asOfMonth===body.asOfMonth){
+ if(body.weather&&weatherRequest&&asOfMonth===body.asOfMonth&&forecastYear===Number(asOfMonth.slice(0,4))){
   try{const assessed=weatherRequest.assessment?applyClimateCycle(input,base,body.weather,weatherRequest):applyClimateForecast(input,base,body.weather);current={...current,...assessed,weatherStatus:assessed.weatherApplied?'CLIMATE_SCENARIO_APPLIED':'HISTORY_COLLECTED_NOT_APPLIED'};}catch{current.qualifications.push('Memória climática incompatível com a atualização; planejamento sem ajuste climático.');}
  }
  const contractingScenario=historicalContractingScenario(scope,current.actual,current.future,asOfMonth,calculatedAt);

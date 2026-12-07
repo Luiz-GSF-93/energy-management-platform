@@ -5,7 +5,7 @@ import {cpflReference} from '../ocr/cpfl-measurements';
 import {extractCpflPaulistaLayout} from '../ocr/cpfl-paulista-layout';
 import {ElectricalField} from '../ocr/electrical-evidence';
 import {Observation,Scope,decimal,quantity,monthIndex} from './consumption-forecast';
-import {publicationPlanning} from './publication-planning';
+import {portalPlanningYear,publicationPlanning} from './publication-planning';
 import {reportHash} from '../reports/report.projection';
 
 // Planning-only technical evidence. Never changes OCR confidence or financial approval.
@@ -81,15 +81,20 @@ export function automaticPlanning(scope:Scope,sources:any,publications:any[],at:
  const usable=publications.filter(p=>!ccee.has(p.month));
  const body={...seed,...scope,actual:[...actual.values()].filter(a=>a.month<=cutoff&&monthIndex(a.month)>=monthIndex(cutoff)-35),expansions:seed?.expansions??[]};
  const sourceOrigins=new Map<string,string>([...actual.values()].map(a=>[a.month,ccee.has(a.month)?'CCEE_FINAL':seed?.actual?.some((s:any)=>s.month===a.month)?'REVIEWED_HISTORY':'PUBLISHED_INVOICE_HISTORY']));
- const annualComparison=annualPlanning(scope,body.actual,usable,cutoff,sourceOrigins,body.expansions,at);
- annualComparison.pending.push(...invoice.pending);
+ const year=portalPlanningYear(cutoff,at);
+ const annual=(future?:{month:string;predictedKwh:string;expansionKwh:string}[])=>{
+  const comparison=annualPlanning(scope,body.actual,usable,cutoff,sourceOrigins,body.expansions,at,year,future);
+  comparison.pending.push(...invoice.pending);
+  return comparison;
+ };
  let plan:ReturnType<typeof publicationPlanning>;
  try{plan=publicationPlanning(body,usable,at,weather);}catch(e){
   const message=e instanceof Error?e.message:'';
   if(!/^HISTORY_(12_TO_36_REQUIRED|GAP_DUPLICATE_OR_FUTURE)$/.test(message))throw e;
-  return {annualComparison,state:'SOURCE_PENDING' as const,pending:invoice.pending.length?invoice.pending:['São necessários pelo menos 12 meses consecutivos de consumo e dias documentados para calcular a projeção.'],sources:[]};
+  return {annualComparison:annual(),state:'SOURCE_PENDING' as const,pending:invoice.pending.length?invoice.pending:['São necessários pelo menos 12 meses consecutivos de consumo e dias documentados para calcular a projeção.'],sources:[]};
  }
- if(plan.state!=='AVAILABLE')return {...plan,annualComparison,pending:[...plan.pending,...invoice.pending]};
+ if(plan.state!=='AVAILABLE')return {...plan,annualComparison:annual(),pending:[...plan.pending,...invoice.pending]};
+ const annualComparison=annual(plan.current.future);
  const origin=plan.current.actual.map((a:any)=>({month:a.month,kind:ccee.has(a.month)?'CCEE_FINAL':usable.some(p=>p.month===a.month)?'PUBLISHED_CONSUMPTION':seed?.actual?.some((s:any)=>s.month===a.month)?'REVIEWED_HISTORY':'PUBLISHED_INVOICE_HISTORY'}));
  return {...plan,annualComparison,sourceFingerprint:reportHash({planning:plan.sourceFingerprint,origin,ccee:[...ccee.values()].map(a=>a.evidence.hash)}),origins:origin};
 }
