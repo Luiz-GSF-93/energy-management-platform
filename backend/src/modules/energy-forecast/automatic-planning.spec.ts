@@ -13,6 +13,19 @@ it('creates a current projection with invoice history and no published forecast 
  const plan=automaticPlanning(scope,{...scope,invoice:invoice(),ccee:[]},[publication()],at);
  expect(plan.state).toBe('AVAILABLE');if(plan.state!=='AVAILABLE')throw Error();expect(plan.current.actual).toHaveLength(13);expect(plan.current.actual.at(-1).consumptionKwh).toBe('31000.000000');expect(plan.current.future.map((r:any)=>r.month)).toEqual(['2026-10','2026-11','2026-12']);expect(JSON.stringify(h)).toBe(before);expect(plan.current.contractingScenario.state).toBe('AVAILABLE');
 });
+it('fills earlier invoice history without replacing a newer eligible reading',()=>{
+ const recent=history(),older=recent.slice(0,2).flatMap(row=>[
+  {...row,reference:'2025-08',days:31},{...row,reference:'2025-09',days:30,decimal:'1'},
+ ]);
+ (extractCpflPaulistaLayout as jest.Mock)
+  .mockReturnValueOnce({measurements:{history:recent}})
+  .mockReturnValueOnce({measurements:{history:older}});
+ const prior={...invoice(),documentId:'prior-invoice',fileHash:'e'.repeat(64),month:'2026-08'};
+ const plan=automaticPlanning(scope,{...scope,invoices:[invoice(),prior],ccee:[]},[publication()],at);
+ if(plan.state!=='AVAILABLE')throw Error();
+ expect(plan.current.actual.find((row:any)=>row.month==='2025-08')?.consumptionKwh).toBe('30000.000000');
+ expect(plan.current.actual.find((row:any)=>row.month==='2025-09')?.consumptionKwh).toBe('30000.000000');
+});
 it('prioritizes a complete CCEE month and falls back per month without double counting',()=>{
  const plan=automaticPlanning(scope,{...scope,invoice:invoice(),ccee:[ccee()]},[publication()],at);
  if(plan.state!=='AVAILABLE')throw Error();expect(plan.current.actual.at(-1).consumptionKwh).toBe('36000.000000');expect(plan.origins.at(-1).kind).toBe('CCEE_FINAL');expect(plan.current.actual).toHaveLength(13);

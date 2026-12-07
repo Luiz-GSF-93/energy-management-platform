@@ -17,6 +17,7 @@ import {questionEvidence,questionRegulation,questionMonths,questionText} from '.
 import {reportEvidence} from './report-evidence';
 import {clientReportAnalytics} from './client-report-sources';
 import {ReportAiService} from './report-ai.service';
+import {allowsPreviousYearComparison,planningEvidence} from './consumption-planning-evidence';
 const uuid=(s:unknown):s is string=>typeof s==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(s);
 export function reportPeriod(from:unknown,to:unknown){
  const valid=(s:unknown):s is string=>typeof s==='string'&&/^20\d{2}-(0[1-9]|1[0-2])$/.test(s);
@@ -41,15 +42,22 @@ export class BotReportsService {
  }
  async clientUnits(from:unknown,to:unknown,t:TenantContext){await this.permission(t,'client');const period=reportPeriod(from,to),data=await this.client(t,period);return {units:data.units.map((u:any)=>({id:u.id,name:u.name})),period};}
 
+ private async preparedPlanning(t:TenantContext,unitIds:string){
+  if(this.config.get('ENERGY_FORECAST_ENABLED')!=='true')return null;
+  try{return await this.clientForecast.list(t,unitIds);}
+  catch(e){if(e instanceof ForbiddenException||(e as {getStatus?:()=>number}).getStatus?.()===503)return null;throw e;}
+ }
  private async consolidated(input:any,t:TenantContext){
   if(Object.keys(input).some(k=>!['question','unitIds','from','to','kind','memory'].includes(k))||typeof input.question!=='string'||!input.question.trim()||input.question.length>500||!['OPERATIONAL','EXECUTIVE','FINANCIAL'].includes(input.kind)||!validClosingMemory(input.memory??[]))throw new BadRequestException('Confira a pergunta e o recorte consolidado.');
   const period=reportPeriod(input.from,input.to),ids=await resolvePortalUnits(this.db.getClient(),t,input.unitIds);
   if(!ids?.length||!this.insights)throw new BadRequestException('Selecione unidades autorizadas.');
   const query={...period,unitIds:ids.join(',')};
   const financial=await this.financial.portalFinancial(query,t),details=await this.insights.read(t,period.from,period.to,undefined,undefined,undefined,query.unitIds);
-  if(!financial.totals)return {state:'NO_EVIDENCE',message:'Não há fechamento publicado para este recorte. Fontes ausentes não são zero.'};
+  const saved:any=await this.preparedPlanning(t,query.unitIds);
+  const comparison=planningEvidence(saved?.consolidatedAnnual??(ids.length===1?saved?.currentPlanning?.find((p:any)=>p.unitId===ids[0])?.annualComparison:null),period);
+  if(!financial.totals&&!comparison)return {state:'NO_EVIDENCE',message:'Não há fechamento publicado ou planejamento pronto para este recorte.'};
   const question=closingIntent(input.question,input.memory??[]).query.slice(-500),q=questionText(question),months=questionMonths(question);
-  if(months.some(m=>m<period.from||m>period.to))return {state:'CONTEXT_REQUIRED',message:'A pergunta menciona outro período. Ajuste o recorte.'};
+  if(months.some(m=>m<period.from||m>period.to)&&!(comparison&&allowsPreviousYearComparison(question,period)))return {state:'CONTEXT_REQUIRED',message:'A pergunta menciona outro período. Ajuste o recorte.'};
   if(questionRegulation(question))return {state:'NO_EVIDENCE',message:'Para interpretar norma ou condição regulatória específica, consulte cada unidade e as fontes aplicáveis com a equipe de consultores. O consolidado abaixo preserva somente os resultados documentados.'};
   if(/pagamento|quitad|\bpago|\bpaga/.test(q))return {state:'NO_EVIDENCE',message:'Valores apurados não comprovam pagamento ou recebimento bancário.'};
   const usage=await this.db.getClient().rpc('portal_presentation_action',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_action:'usage',p_id:null,p_body:period});
@@ -58,7 +66,8 @@ export class BotReportsService {
    {id:'consolidated-financial',label:'Resultados consolidados publicados',value:JSON.stringify({totals:financial.totals,months:financial.months,coverage:('selectionCoverage' in financial?financial.selectionCoverage:null)??financial.unitMonthCount,publications:financial.rows.map((r:any)=>({id:r.id,hash:r.payloadHash,month:r.month,units:r.units}))}),source:'Fechamentos imutáveis aprovados e publicados'},
    {id:'consolidated-details',label:'Composição, créditos e desperdícios por unidade',value:JSON.stringify(details.rows.map((r:any)=>({unitId:r.unitId,name:r.name,month:r.month,composition:r.composition,notice:r.compositionNotice,indicators:r.indicators,publicationId:r.publicationId,sourceHash:r.sourceHash}))),source:'Componentes da versão publicada; créditos deduzidos uma vez'},
    {id:'consolidated-consumption',label:'Consumo e demanda com cobertura',value:JSON.stringify(publishedUsage(usage.data.rows.filter((r:any)=>ids.includes(r.unitId)),t.organizationId,ids,period.from,period.to)),source:'Medições das versões publicadas; kWh e kW preservados'}];
-  const result=await this.ai.interpret(t,question,evidence,'client');
+  if(comparison)evidence.push(comparison);
+  const result=await this.ai.interpret(t,question,questionEvidence(question,evidence),'client');
   const current=await this.financial.portalFinancial(query,t),next=await this.insights.read(t,period.from,period.to,undefined,undefined,undefined,query.unitIds);
   if(JSON.stringify(current.rows)!==JSON.stringify(financial.rows)||JSON.stringify(next.rows)!==JSON.stringify(details.rows))throw new ConflictException('As fontes do consolidado mudaram. Consulte novamente.');
   return {...result,context:{unitName:ids.length+' unidades selecionadas',period,kind:input.kind},officialSources:[]};
@@ -67,11 +76,12 @@ export class BotReportsService {
  async ask(input:any,t:TenantContext,audience:'client'|'backoffice'){
   await this.permission(t,audience);
   if(audience==='client'&&input?.unitIds!==undefined)return this.consolidated(input,t);
-  const keys=audience==='client'?['question','unitId','from','to','kind',...(process.env.PORTAL_FINANCIAL_DETAIL_V2_ENABLED==='true'?['memory']:[])]:['question','reportId','kind'];
+  const keys=audience==='client'?['question','unitId','from','to','kind',...(process.env.PORTAL_FINANCIAL_DETAIL_V2_ENABLED==='true'||process.env.PORTAL_CLIENT_WORKSPACE_ENABLED==='true'?['memory']:[])]:['question','reportId','kind'];
   if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!keys.includes(k))||typeof input.question!=='string'||!input.question.trim()||input.question.length>500||!['OPERATIONAL','EXECUTIVE','FINANCIAL'].includes(input.kind))throw new BadRequestException('Selecione o contexto e informe uma pergunta de até 500 caracteres.');
   const memory=input.memory??[];if(!validClosingMemory(memory))throw new BadRequestException('A conversa aceita até oito perguntas recentes e 3.000 caracteres.');
   const intent=closingIntent(input.question,memory),effectiveQuestion=intent.follow?intent.query.slice(-500):input.question;
   let analytics:any,scope:any,forecast:any=null,portalProof:any=null,insightProof:any=null,requestProof:any=null;
+  let comparison:ReturnType<typeof planningEvidence>=null;
   if(audience==='client'){
    if(!uuid(input.unitId))throw new BadRequestException('Selecione uma unidade vinculada.');
    const period=reportPeriod(input.from,input.to),data=await this.client(t,period,input.unitId);
@@ -79,7 +89,11 @@ export class BotReportsService {
    portalProof={period,signature:JSON.stringify(approved.map((p:any)=>[p.meta.id,p.meta.payloadHash,p.meta.status]))};
    analytics=clientReportAnalytics(data,t.organizationId,period,input.unitId,approved);
    if(this.insights){const details=await this.insights.read(t,period.from,period.to,input.unitId);const visible=new Set(analytics.publications.map((p:any)=>p.id));analytics.clientInsights=details.rows.filter((r:any)=>visible.has(r.publicationId));analytics.clientWasteCorrections=details.corrections;analytics.clientPaymentDeclarations=details.paymentDeclarations;analytics.clientPaymentNotice=details.paymentNotice;insightProof={period,unitId:input.unitId,signature:JSON.stringify(details)};}
-   if(this.config.get('ENERGY_FORECAST_ENABLED')==='true'){const published=await this.clientForecast.list(t);forecast=published.rows.filter((f:any)=>f.unitId===input.unitId&&f.asOfMonth<=period.to).sort((a:any,b:any)=>b.asOfMonth.localeCompare(a.asOfMonth)||b.version-a.version)[0]??null;}
+   const saved:any=await this.preparedPlanning(t,input.unitId);
+   if(saved){
+    forecast=saved.rows.filter((f:any)=>f.unitId===input.unitId&&f.asOfMonth<=period.to).sort((a:any,b:any)=>b.asOfMonth.localeCompare(a.asOfMonth)||b.version-a.version)[0]??null;
+    comparison=planningEvidence(saved.currentPlanning?.find((p:any)=>p.unitId===input.unitId)?.annualComparison,period);
+   }
    scope={unitId:input.unitId,unitName:data.units.find((u:any)=>u.id===input.unitId)?.name,audience};
   }else{
    if(!uuid(input.reportId))throw new BadRequestException('Abra uma versão de relatório.');
@@ -91,9 +105,12 @@ export class BotReportsService {
   }
   const period=analytics.period,months=questionMonths(input.question),q=questionText(effectiveQuestion);
   const years=[...q.matchAll(/\b(20\d{2})\b/g)].map(m=>m[1]);
-  if(months.length>2||(months.length===1&&(period.from!==months[0]||period.to!==months[0]))||(months.length===2&&(period.from!==[...months].sort()[0]||period.to!==[...months].sort()[1]))||years.some(y=>!months.length&&(period.from!==y+'-01'||period.to!==y+'-12'))||months.some(m=>m<period.from||m>period.to)||years.some(y=>y<period.from.slice(0,4)||y>period.to.slice(0,4))||/ultim[oa]s?\s+\d+|\bdias?\b/.test(q))return {state:'CONTEXT_REQUIRED',message:'A pergunta indica outro recorte. Selecione ou gere o relatório no intervalo mensal desejado. Este contexto não contém medições diárias; o Bot não presume outro período.'};
+  const scopedComparison=!!comparison&&allowsPreviousYearComparison(input.question,period);
+  const incompatiblePeriod=months.length>2||(months.length===1&&(period.from!==months[0]||period.to!==months[0]))||(months.length===2&&(period.from!==[...months].sort()[0]||period.to!==[...months].sort()[1]))||years.some(y=>!months.length&&(period.from!==y+'-01'||period.to!==y+'-12'))||months.some(m=>m<period.from||m>period.to)||years.some(y=>y<period.from.slice(0,4)||y>period.to.slice(0,4));
+  if((incompatiblePeriod&&!scopedComparison)||/ultim[oa]s?\s+\d+/.test(q)||(/\bdias?\b/.test(q)&&!/por dia|diari|dias faturados|dias de leitura/.test(q)))return {state:'CONTEXT_REQUIRED',message:'A pergunta indica outro recorte. Selecione ou gere o relatório no intervalo mensal desejado. Este contexto não contém medições diárias; o Bot não presume outro período.'};
   if(/\bpaga[s]?\b|\bpago[s]?\b|pagamento|quitad/.test(q))return {state:'NO_EVIDENCE',message:'Este contexto contém custos apurados publicados, sem comprovação de pagamento. Para informar valores pagos, é necessário um registro de quitação vinculado à fatura.'};
   const evidence=reportEvidence(analytics,scope,forecast);
+  if(comparison)evidence.push(comparison);
   if(audience==='client'&&process.env.PORTAL_CLIENT_WORKSPACE_ENABLED==='true'){
    const requests=await this.db.getClient().rpc('portal_workspace_action',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_platform:false,p_action:'requests',p_id:null,p_body:{}});
    if(requests.error&&requests.error.code!=='42501')throw new InternalServerErrorException('Atendimentos indisponíveis.');
