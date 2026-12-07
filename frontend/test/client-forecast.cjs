@@ -20,7 +20,17 @@ const fixture={id:'test',unitName:'Test unit',version:2,publishedAt:'2026-09-01T
  assert.ok(document.body.textContent.includes('Previsão validada e publicada'));assert.ok(document.body.textContent.includes('Média dos mesmos meses'));assert.ok(document.body.textContent.includes('ajuste climático não aplicado'));assert.ok(document.querySelector('svg rect'));
  await act(async()=>document.querySelector('button').click());await act(async()=>resolve({rows:[fixture],currentPlanning:[{forecastId:'test',state:'AVAILABLE',calculatedAt:'2026-10-23T13:00:00Z',sourceFingerprint:'a'.repeat(64),sourceMonths:['2026-08'],notice:'Estimativa atualizada',forecast:{...fixture,future:[{...fixture.future[0],predictedKwh:'1300'}],futureKwh:'1300',estimatedYearKwh:'2300'}}]}));
  const scenario={state:'AVAILABLE',formulaVersion:'HISTORICAL_CONTRACTING_1',notice:'Cenário estimado para assessoria de contratação.',historyFrom:'2026-01',historyTo:'2026-08',historyMonths:8,qualifications:['Amostra reduzida'],rows:[{month:'2026-09',status:'ABOVE_HISTORICAL_RANGE',predictedMwh:'1.300000',baseMwh:'1.000000',minimumMwh:'0.800000',maximumMwh:'1.200000',marginMwh:'-0.100000',excessMwh:'0.100000',excessPercent:'8.333333',minimumPercent:'80.000000',maximumPercent:'120.000000'}]};
- await act(async()=>document.querySelector('button').click());await act(async()=>resolve({rows:[fixture],currentPlanning:[{forecastId:'test',state:'AVAILABLE',calculatedAt:'2026-10-23T13:00:00Z',sourceFingerprint:'a'.repeat(64),sourceMonths:['2026-08'],notice:'Estimativa atualizada',forecast:{...fixture,contractingScenario:scenario,future:[{...fixture.future[0],predictedKwh:'1300'}],futureKwh:'1300',estimatedYearKwh:'2300'}}]}));
+ const missing={month:'2026-09',status:'NO_REGULAR_COVERAGE',predictedMwh:'1.300000',baseMwh:null,minimumMwh:null,maximumMwh:null,marginMwh:null,excessMwh:null,excessPercent:null,guidance:'Conferir cobertura'};
+ const confirmed={...missing,month:'2026-10',status:'WITHIN_LIMIT',baseMwh:'2.000000',minimumMwh:'1.800000',maximumMwh:'2.200000',marginMwh:'0.900000',excessMwh:'0.000000'};
+ scenario.rows.push({...scenario.rows[0],month:'2026-10'});
+ const exposure={formulaVersion:'CONTRACT_EXPOSURE_1',calculatedAt:'2026-10-23T13:00:00Z',disclosure:'Dados de planejamento',rows:[missing,confirmed]};
+ await act(async()=>document.querySelector('button').click());await act(async()=>resolve({rows:[fixture],currentPlanning:[{forecastId:'test',state:'AVAILABLE',calculatedAt:'2026-10-23T13:00:00Z',sourceFingerprint:'a'.repeat(64),sourceMonths:['2026-08'],notice:'Estimativa atualizada',forecast:{...fixture,contractingScenario:scenario,contractExposure:exposure,future:[{...fixture.future[0],predictedKwh:'1300'}],futureKwh:'1300',estimatedYearKwh:'2300'}}]}));
+ const coverageRows=[...document.querySelectorAll('[aria-label="Exposição aos limites contratuais"] > div table tbody tr')];
+ assert.equal(coverageRows.length,2);
+ assert.ok(coverageRows[0].textContent.includes('Faixa histórica estimada'));
+ assert.deepEqual([...coverageRows[0].cells].slice(3).map(cell=>cell.textContent),['1','0,8','1,2','-0,1','0,1 · 8,333333% sobre o máximo']);
+ assert.ok(coverageRows[1].textContent.includes('Contrato confirmado'));
+ assert.equal(coverageRows[1].cells[5].textContent,'2,2');
  assert.ok(document.querySelector('[aria-label="Assessoria de contratação histórica"]').textContent.includes('-0,1'));assert.ok(document.body.textContent.includes('Máximo histórico'));
  const planning=document.querySelector('[aria-label="Planejamento atual com novas publicações"]');assert.ok(planning.textContent.includes('1.300'));assert.ok(planning.textContent.includes('Previsão para conferência'));assert.ok(!document.querySelector('details').open);assert.ok(document.body.textContent.includes('Previsão histórica publicada'));
  const prior=calls.length;await act(async()=>window.dispatchEvent(new Event('portal-updated')));assert.ok(calls.length>prior);await act(async()=>resolve({rows:[fixture]}));assert.ok(document.querySelector('[aria-label="Planejamento atual com novas publicações"]')===planning);assert.ok(document.body.textContent.includes('Novas informações disponíveis'));await act(async()=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Aplicar informações atualizadas').click());assert.ok(!document.querySelector('[aria-label="Planejamento atual com novas publicações"]'));
@@ -35,6 +45,6 @@ const fixture={id:'test',unitName:'Test unit',version:2,publishedAt:'2026-09-01T
  await act(async()=>document.querySelector('button').click());await act(async()=>resolve({rows:[],currentPlanning:[{forecastId:'planning:unit',unitName:'Tennis',state:'SOURCE_PENDING',notice:'Motor antigo pede continuidade',annualComparison:annual}]}));
  assert.ok(document.querySelector('[aria-label="Comparação anual de consumo"]'));assert.ok(document.body.textContent.includes('Motor antigo pede continuidade'));assert.equal(document.querySelectorAll('rect[role=button]').length,12);
  await act(async()=>root.unmount());assert.ok(calls.at(-1)[1].signal.aborted);
- console.log('26 client forecast checks passed');
+ console.log('31 client forecast checks passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});
 

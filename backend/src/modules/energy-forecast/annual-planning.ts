@@ -1,5 +1,6 @@
 import {assertEvidence,decimal,quantity,monthIndex,Observation,Scope} from './consumption-forecast';
 import {reportHash} from '../reports/report.projection';
+import {historicalContractingScenario} from './historical-contracting';
 
 export const ANNUAL_PLANNING_VERSION='annual-weighted-planning/1';
 const S=1000000n;
@@ -66,5 +67,7 @@ export function annualPlanning(scope:Scope,observations:Observation[],publicatio
   const available=rows.filter(r=>r.publishedKwh!==null||r.simulatedKwh!==null);
   return {year,rows,comparableMonths:paired.length,comparableCurrentKwh:paired.length?sum(paired,'publishedKwh'):null,comparablePreviousKwh:paired.length?sum(paired,'previousKwh'):null,comparableDifference:planningDifference(paired.length?sum(paired,'publishedKwh'):null,paired.length?sum(paired,'previousKwh'):null),estimatedYearKwh:available.length?decimal(available.reduce((n,r)=>n+quantity((r.publishedKwh??r.simulatedKwh)!),0n)):null,estimatedMonths:available.length};
  });
- return {state:eligible.length||realized.size?'AVAILABLE' as const:'SOURCE_PENDING' as const,formulaVersion:ANNUAL_PLANNING_VERSION,cutoff,calculatedAt,years,pending,sourceFingerprint:reportHash({version:ANNUAL_PLANNING_VERSION,scope,cutoff,currentYear,eligible,realized:[...realized].sort(),kinds:[...kinds].sort(),expansionRows,future}),notice:'O realizado vem das medições elegíveis e dos fechamentos publicados. Os meses futuros usam o motor de previsão quando há histórico suficiente. A média diária ponderada permanece disponível para simulação retrospectiva e como referência preliminar. Lacunas não são zero.'};
+ const preliminaryMonths=future.length||currentYear!==forecastYear?[]:years.at(-1)!.rows.flatMap(row=>row.month>cutoff&&row.simulatedKwh!==null?[{month:row.month,predictedKwh:row.simulatedKwh}]:[]);
+ const estimatedContractingScenario=preliminaryMonths.length?historicalContractingScenario(scope,eligible,preliminaryMonths,cutoff,calculatedAt):undefined;
+ return {state:eligible.length||realized.size?'AVAILABLE' as const:'SOURCE_PENDING' as const,formulaVersion:ANNUAL_PLANNING_VERSION,cutoff,calculatedAt,years,pending,estimatedContractingScenario,sourceFingerprint:reportHash({version:ANNUAL_PLANNING_VERSION,scope,cutoff,currentYear,eligible,realized:[...realized].sort(),kinds:[...kinds].sort(),expansionRows,future}),notice:'O realizado vem das medições elegíveis e dos fechamentos publicados. Os meses futuros usam o motor de previsão quando há histórico suficiente. A média diária ponderada permanece disponível para simulação retrospectiva e como referência preliminar. Lacunas não são zero.'};
 }
