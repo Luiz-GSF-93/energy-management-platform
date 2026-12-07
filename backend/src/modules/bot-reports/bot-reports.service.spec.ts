@@ -26,6 +26,18 @@ describe('Direct answers from scoped prepared consumption',()=>{
   expect(result).toMatchObject({state:'READY',answer:expect.stringContaining(value)});expect(f.forecast.list).toHaveBeenCalledWith(t,unitId);
   expect(f.rpc).not.toHaveBeenCalled();expect(f.ai.interpret).not.toHaveBeenCalled();expect(f.rag.retrieveClient).not.toHaveBeenCalled();
  });
+ it('answers two named months before loading live reports and rejects a unit outside the portal binding',async()=>{
+  const f=fixture(true),question='Qual a variação entre os meses setembro e outubro de 2026?';
+  const comparison={state:'AVAILABLE',years:[{rows:[{month:'2026-09',publishedKwh:'100'},{month:'2026-10',publishedKwh:'125'}]}]};
+  f.forecast.list.mockResolvedValue({preparedView:{},currentPlanning:[{unitId,annualComparison:comparison}]});
+  f.rpc.mockResolvedValueOnce({data:{organizationId:'org',customerId:'customer',units:[{id:unitId}]},error:null} as any);
+  await expect(f.service.ask({...base,question},t,'client')).resolves.toMatchObject({state:'READY',answer:expect.stringContaining('25 kWh (25%)')});
+  expect(f.rpc.mock.calls).toHaveLength(1);
+  expect(f.ai.interpret).not.toHaveBeenCalled();
+  f.rpc.mockResolvedValueOnce({data:{organizationId:'org',customerId:'customer',units:[]},error:null} as any);
+  await expect(f.service.ask({...base,question},t,'client')).rejects.toThrow('fora do acesso autorizado');
+  expect(f.forecast.list).toHaveBeenCalledTimes(1);
+ });
  it('never uses a prepared comparison for a different unit',async()=>{
   const f=fixture(true);f.forecast.list.mockResolvedValue({preparedView:{},currentPlanning:[{unitId:'other-unit',annualComparison:view}]});
   f.rpc.mockResolvedValueOnce({data:null,error:{code:'42501'}} as any);
