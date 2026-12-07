@@ -32,6 +32,23 @@ it('updates the fingerprint and projection when a new publication replaces the p
  const source={...scope,invoice:invoice(),ccee:[]},a=automaticPlanning(scope,source,[publication()],at),b=automaticPlanning(scope,source,[publication('2026-09','32000')],at),c=automaticPlanning(scope,source,[publication()],'2026-10-28T13:00:00Z');
  if(a.state!=='AVAILABLE'||b.state!=='AVAILABLE'||c.state!=='AVAILABLE')throw Error();expect(a.sourceFingerprint).not.toBe(b.sourceFingerprint);expect(a.current.futureKwh).not.toBe(b.current.futureKwh);expect(a.sourceFingerprint).toBe(c.sourceFingerprint);
 });
+it('opens the new calendar year in São Paulo and uses the motor in the saved annual series',()=>{
+ const source={...scope,invoice:invoice(),ccee:[]};
+ const earlier=automaticPlanning(scope,source,[publication()],'2027-01-01T02:59:59Z');
+ const rollover=automaticPlanning(scope,source,[publication()],'2027-01-01T03:00:00Z');
+ if(earlier.state!=='AVAILABLE'||rollover.state!=='AVAILABLE')throw Error('Expected a forecast');
+ expect(earlier.current.future.at(-1).month).toBe('2026-12');
+ expect(rollover.current.asOfMonth).toBe('2026-09');
+ expect(rollover.current.forecastYear).toBe(2027);
+ expect(rollover.current.observedYearKwh).toBe('0.000000');
+ expect(rollover.current.future.map((r:any)=>r.month)).toEqual(Array.from({length:12},(_,i)=>'2027-'+String(i+1).padStart(2,'0')));
+ const annual=rollover.annualComparison.years.at(-1)!;
+ expect(annual.year).toBe(2027);
+ expect(annual.rows.map(r=>r.simulatedKwh)).toEqual(rollover.current.future.map((r:any)=>r.predictedKwh));
+ expect(annual.rows.every(r=>r.publishedKwh===null&&r.simulatedBy==='FORECAST_ENGINE')).toBe(true);
+ expect(annual.estimatedYearKwh).toBe(rollover.current.estimatedYearKwh);
+ expect(rollover.sourceFingerprint).not.toBe(earlier.sourceFingerprint);
+});
 it('rejects a foreign source bundle',()=>expect(()=>automaticPlanning(scope,{...scope,customerId:'foreign'},[],at)).toThrow('SCOPE'));
 
 it('returns an annual advisory view even when a gap prevents the legacy validated motor',()=>{
