@@ -26,6 +26,21 @@ describe('Common component tax closing V3',()=>{
  it('publishes reactive and explicitly billed demand excess as waste without adding them again',()=>{const x=setup();x.layout.operations=x.layout.operations.filter(row=>row.fields.quantity.decimal!=='273.62');x.layout.operations[0].fields.quantity=cell('526');x.layout.operations.push({component:'DEMAND_EXCESS',role:'CHARGE',source:'invoice-excess',period:'UNSPECIFIED',fields:{description:cell('Demanda excedente'),amount:cell('100.00')}} as any);const r=x.run();expect((r as any).demandRules[0]).toMatchObject({exceedsTolerance:true,excess:'26.000000'});const portal=clientPublishedInsight({retained:r.retained,financial:{aclAfterFees:'1.00',fees:'0.00'},invoice:'1.00',supplier:'0.00'});expect(portal.indicators.map(i=>[i.kind,i.amount])).toEqual([['REACTIVE_EXCESS','66.46'],['DEMAND_EXCESS','100.00']]);});
  it('applies 5% only as a strict trigger, with excess calculated above the contract',()=>{expect(demandConsumptionRule('500','226.38')).toMatchObject({unused:'273.620000',exceedsTolerance:false,limit:'525.000000'});expect(demandConsumptionRule('500','525')).toMatchObject({unused:'0.000000',exceedsTolerance:false,excess:'0.000000'});expect(demandConsumptionRule('500','525.001')).toMatchObject({exceedsTolerance:true,excess:'25.001000'});});
  it('does not fix all state rates at 18% and does not gross up an already gross supplier',()=>{const x=setup();x.base.taxes[0].printedRate.value='20';expect(x.run().supplierIcms.icmsAmount).toBe('7555.23');x.p.fields[0].value='INCLUDED';expect(x.run().supplierIcms).toMatchObject({additional:false,amount:'30220.92'});});
+ it('reconciles printed rounding within source precision without changing the invoice',()=>{
+  const x=setup();
+  x.layout.operations[1].fields.quantity=cell('273.61');
+  const r=x.run();
+  expect(r.missing).toEqual([]);
+  expect(r.lines.find(row=>row.component==='TUSD_DEMAND_UNUSED')).toMatchObject({
+   quantity:'273.620000',partitionMethod:'CONTRACT_MINUS_USED_PRINTED_ROUNDING',
+   demandRounding:{billedUnusedKw:'273.61',calculatedUnusedKw:'273.620000'},
+  });
+  expect(x.layout.operations[1].fields.quantity.decimal).toBe('273.61');
+ });
+ it('shows the billed and contracted quantities when their divergence exceeds printed precision',()=>{
+  const x=setup();x.c.unit.contracted_demand=510;
+  const r=x.run();expect(r.amount).toBeNull();expect(r.missing.join(' ')).toContain('fatura 226.38 + 273.62 kW · contratada 510 kW');
+ });
  it('requires evidence of demand partition, flag and tax rates instead of default zero',()=>{for(const mutate of [(x:any)=>x.c.unit.contracted_demand=110,(x:any)=>x.layout.blocks=[],(x:any)=>delete x.base.taxes[0].printedRate,(x:any)=>x.base.missing=['Invoice mismatch']]){const x=setup();mutate(x);expect(x.run().amount).toBeNull();expect(x.run().missing.length).toBeGreaterThan(0);}});
  it('matches registered flags per time band and rejects gaps, overlaps and changed context',()=>{const x=setup(),flag=(band:string)=>({id:'flag-'+band,revision:1,kind:'TARIFF',component_code:'TARIFF_FLAG',scenario:'ACR',organization_id:'org',consumer_unit_id:'unit',customer_id:'customer',status:'APPROVED',treatment:'NET',source:'Verified flag',start_date:'2026-05-01',end_date:'2026-05-31',measure:'BRL_KWH',amount_text:'0.018850',time_band:band,unit_context:{distributor:'CPFL Paulista'}});x.c.captured={parameters:[flag('PEAK')]};expect(x.run().amount).toBeNull();x.c.captured.parameters.push(flag('OFF_PEAK'));expect(x.run().missing).toEqual([]);x.c.captured.parameters.push(flag('ALL'));expect(x.run().amount).toBeNull();x.c.captured.parameters=[flag('ALL')];x.c.captured.parameters[0].unit_context.distributor='Other';expect(x.run().amount).toBeNull();});
  it('produces a review-only proposal with estimated CCEE and updated supplier/fees, never approval',()=>{const x=setup();x.p.cceeEstimate={state:'ESTIMATED',total:'4276.60'};const r=assistedClosingReport('org','customer','2026-05',[{unitId:'unit',name:'Unit',context:x.c,plan:x.p,comparative:x.run()}]);expect(r.approvalEligible).toBe(false);expect(r.preparation?.percent).toBe(100);expect(r.proposalFinancial).toMatchObject({acr:'96919.57',aclBeforeFees:'82280.33',fixedFee:'1302.05',variableFee:'1434.65'});expect(r.units[0].prepared.supplier.amount).toBe('36854.78');expect(r.automaticApproval).toBe(false);});

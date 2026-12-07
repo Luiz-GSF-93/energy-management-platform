@@ -44,6 +44,7 @@ export class EvaAssistedClosingService{
   if(r.error?.code==='42501')throw new ForbiddenException('Acesso restrito ao backoffice autorizado.');
   if(r.error?.code==='40001'&&r.error?.message==='Sources changed; prepare a new revision')throw new ConflictException({code:'EVA_CLOSING_RELEVANT_SOURCES_CHANGED',stage:action,message:'Uma fonte usada neste fechamento mudou após a preparação. Prepare uma nova versão e confira os valores antes de aprovar. Atualizar apenas o histórico não refaz o cálculo. A versão anterior foi preservada.'});
   if(r.error?.code==='23505'&&r.error?.message==='Immutable or superseded decision')throw new ConflictException({code:'EVA_CLOSING_DECISION_SUPERSEDED',stage:action,message:'Esta versão já recebeu uma decisão ou foi substituída. Atualize o histórico e abra a versão atual antes de decidir.'});
+  if(action==='decide'&&r.error?.code==='40001'&&/^Sources changed/i.test(r.error.message??''))throw new ConflictException('As fontes desta versão mudaram. Reprepare o fechamento para conferir e encaminhar a nova versão.');
   if(['23505','PT409','40001'].includes(r.error?.code))throw new ConflictException('As fontes ou a decisão mudaram. Atualize o histórico antes de continuar.');
   if(r.error?.code==='57014'&&action==='history')throw new ServiceUnavailableException('A consulta do histórico excedeu o prazo. Suas confirmações anteriores foram preservadas. Atualize o histórico antes de preparar outra versão.');
   if(r.error?.code==='57014')throw new ServiceUnavailableException({message:'A atualização da proposta excedeu o tempo de consulta. Os registros já salvos foram preservados. Consulte o histórico antes de repetir.',code:'EVA_CLOSING_SOURCE_TIMEOUT',stage:action});
@@ -174,7 +175,7 @@ export class EvaAssistedClosingService{
   // A read/recheck without a changed proposal must not create another version.
   // Financial decisions still perform their existing fresh-source checks.
   const latest=rights.rows[0];
-  if(latest?.state==='INCOMPLETE'&&latest.payload_hash===hash&&latest.customer_id===primary.customer_id&&latest.month===q.month&&autofillHash(latest.report)===hash)return {row:latest,replayed:true};
+  if(latest?.state==='INCOMPLETE'&&latest.basis===basis&&latest.payload_hash===hash&&latest.customer_id===primary.customer_id&&latest.month===q.month&&autofillHash(latest.report)===hash)return {row:latest,replayed:true};
   const r=await this.rpc('reserve',q,t,b.requestId,{basis,hash,report,sources});
   if(!r.acquired)return {row:await this.completeOwnedDraftReceipt(r.row,q,t),replayed:true};
   return {row:await this.rpc('finish',q,t,r.row.id,{}),replayed:false};

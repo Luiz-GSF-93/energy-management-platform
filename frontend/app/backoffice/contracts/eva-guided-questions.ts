@@ -5,9 +5,10 @@ export function guidedQuestions(report:any):GuidedQuestion[]{
  const roots=new Map<string,GuidedQuestion>();
  const add=(unit:any,section:string,code:string,message:string)=>{
   if(/Conciliação da fatura|Resumo de impostos não conciliado|Quantidade, tarifa e valor divergem|rubricas não conciliam/i.test(message))section='invoice';
-  const key=unit.id+':'+(['CCEE_ESTIMATE_REVIEW','CCEE_COVERAGE'].includes(code)?code:section),old=roots.get(key);
+  if(/^(?:Demanda contratada |Conferir a partição da demanda faturada|Demanda não utilizada diverge|Parcelas de demanda ambíguas)/i.test(message)){section='library';code='DEMAND_PARTITION';}
+  const key=unit.id+':'+(['CCEE_ESTIMATE_REVIEW','CCEE_COVERAGE','DEMAND_PARTITION'].includes(code)?code:section),old=roots.get(key);
   if(old){if(!old.messages.includes(message))old.messages.push(message);return;}
-  const pattern=section==='costs'?/^costs:|^supplier:tax/:section==='monthly'?/^consumption|^demand|^reactive/:section==='supply'?/^supplier:/:section==='management'?/^fee:/:/^tariff:|^tax:|^acr:/;
+  const pattern=section==='costs'?/^costs:|^supplier:tax/:section==='monthly'?/^consumption|^demand|^reactive/:section==='supply'?/^supplier:/:section==='management'?/^fee:/:code==='DEMAND_PARTITION'?/^unit:contracted_demand|^demand/:/^tariff:|^tax:|^acr:/;
   roots.set(key,{key,unitId:unit.id,unitName:unit.name??unit.id,section,code,label:code==='CCEE_COVERAGE'?'Quais são os custos CCEE desta competência?':code==='SUPPLIER_INVOICE_TAX'?'Como considerar o ICMS da nota do fornecedor?':code==='CCEE_ESTIMATE_REVIEW'?'Posso conferir os custos CCEE estimados com você?':'Vamos confirmar '+(sections[section]??sections.source)+'?',messages:[message],suggestions:(unit.fields??[]).filter((f:any)=>f.state==='FILLED'&&f.source&&pattern.test(f.key)).slice(0,20).map((f:any)=>({label:f.label??f.key,value:f.value,source:f.source}))});
  };
  for(const unit of report.units){
