@@ -17,12 +17,16 @@ import {questionEvidence,questionRegulation,questionMonths,questionText} from '.
 import {reportEvidence} from './report-evidence';
 import {clientReportAnalytics} from './client-report-sources';
 import {ReportAiService} from './report-ai.service';
-import {allowsPreviousYearComparison,planningEvidence} from './consumption-planning-evidence';
+import {allowsPreviousYearComparison,directConsumption,directConsumptionAnswer,planningEvidence} from './consumption-planning-evidence';
 const uuid=(s:unknown):s is string=>typeof s==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(s);
 export function reportPeriod(from:unknown,to:unknown){
  const valid=(s:unknown):s is string=>typeof s==='string'&&/^20\d{2}-(0[1-9]|1[0-2])$/.test(s);
  if(!valid(from)||!valid(to)||from>to||(Number(to.slice(0,4))-Number(from.slice(0,4)))*12+Number(to.slice(5))-Number(from.slice(5))>=12)throw new BadRequestException('Informe um período válido de até 12 meses.');
  return {from,to};
+}
+function clientQuestionPeriod(from:unknown,to:unknown,question:string){
+ const period=reportPeriod(from,to),months=questionMonths(question),month=months[0];
+ return months.length===1&&month>=period.from&&month<=period.to?{from:month,to:month}:period;
 }
 @Injectable()
 export class BotReportsService {
@@ -49,12 +53,16 @@ export class BotReportsService {
  }
  private async consolidated(input:any,t:TenantContext){
   if(Object.keys(input).some(k=>!['question','unitIds','from','to','kind','memory'].includes(k))||typeof input.question!=='string'||!input.question.trim()||input.question.length>500||!['OPERATIONAL','EXECUTIVE','FINANCIAL'].includes(input.kind)||!validClosingMemory(input.memory??[]))throw new BadRequestException('Confira a pergunta e o recorte consolidado.');
-  const period=reportPeriod(input.from,input.to),ids=await resolvePortalUnits(this.db.getClient(),t,input.unitIds);
+  const period=clientQuestionPeriod(input.from,input.to,input.question),ids=await resolvePortalUnits(this.db.getClient(),t,input.unitIds);
   if(!ids?.length||!this.insights)throw new BadRequestException('Selecione unidades autorizadas.');
   const query={...period,unitIds:ids.join(',')};
-  const financial=await this.financial.portalFinancial(query,t),details=await this.insights.read(t,period.from,period.to,undefined,undefined,undefined,query.unitIds);
   const saved:any=await this.preparedPlanning(t,query.unitIds);
-  const comparison=planningEvidence(saved?.consolidatedAnnual??(ids.length===1?saved?.currentPlanning?.find((p:any)=>p.unitId===ids[0])?.annualComparison:null),period);
+  const planning=saved?.consolidatedAnnual??(ids.length===1?saved?.currentPlanning?.find((p:any)=>p.unitId===ids[0])?.annualComparison:null);
+  const direct=directConsumption(input.question,period);
+  const answer=direct&&saved?.preparedView?directConsumptionAnswer(planning,direct):null;
+  if(answer)return {...answer,context:{unitName:ids.length+' unidades selecionadas',period,kind:input.kind},officialSources:[]};
+  const financial=await this.financial.portalFinancial(query,t),details=await this.insights.read(t,period.from,period.to,undefined,undefined,undefined,query.unitIds);
+  const comparison=planningEvidence(planning,period);
   if(!financial.totals&&!comparison)return {state:'NO_EVIDENCE',message:'Não há fechamento publicado ou planejamento pronto para este recorte.'};
   const question=closingIntent(input.question,input.memory??[]).query.slice(-500),q=questionText(question),months=questionMonths(question);
   if(months.some(m=>m<period.from||m>period.to)&&!(comparison&&allowsPreviousYearComparison(question,period)))return {state:'CONTEXT_REQUIRED',message:'A pergunta menciona outro período. Ajuste o recorte.'};
@@ -84,12 +92,16 @@ export class BotReportsService {
   let comparison:ReturnType<typeof planningEvidence>=null;
   if(audience==='client'){
    if(!uuid(input.unitId))throw new BadRequestException('Selecione uma unidade vinculada.');
-   const period=reportPeriod(input.from,input.to),data=await this.client(t,period,input.unitId);
+   const period=clientQuestionPeriod(input.from,input.to,input.question),direct=directConsumption(input.question,period);
+   const prepared:any=direct?await this.preparedPlanning(t,input.unitId):null;
+   const answer=direct&&prepared?.preparedView?directConsumptionAnswer(prepared.currentPlanning?.find((p:any)=>p.unitId===input.unitId)?.annualComparison,direct):null;
+   if(answer)return {...answer,context:{unitName:'Unidade selecionada',period,kind:input.kind},officialSources:[]};
+   const data=await this.client(t,period,input.unitId);
    const approved=await this.financial.portalApprovedPublications(period,t);
    portalProof={period,signature:JSON.stringify(approved.map((p:any)=>[p.meta.id,p.meta.payloadHash,p.meta.status]))};
    analytics=clientReportAnalytics(data,t.organizationId,period,input.unitId,approved);
    if(this.insights){const details=await this.insights.read(t,period.from,period.to,input.unitId);const visible=new Set(analytics.publications.map((p:any)=>p.id));analytics.clientInsights=details.rows.filter((r:any)=>visible.has(r.publicationId));analytics.clientWasteCorrections=details.corrections;analytics.clientPaymentDeclarations=details.paymentDeclarations;analytics.clientPaymentNotice=details.paymentNotice;insightProof={period,unitId:input.unitId,signature:JSON.stringify(details)};}
-   const saved:any=await this.preparedPlanning(t,input.unitId);
+   const saved:any=direct?prepared:await this.preparedPlanning(t,input.unitId);
    if(saved){
     forecast=saved.rows.filter((f:any)=>f.unitId===input.unitId&&f.asOfMonth<=period.to).sort((a:any,b:any)=>b.asOfMonth.localeCompare(a.asOfMonth)||b.version-a.version)[0]??null;
     comparison=planningEvidence(saved.currentPlanning?.find((p:any)=>p.unitId===input.unitId)?.annualComparison,period);

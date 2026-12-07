@@ -20,11 +20,14 @@ export function questionIntent(question:string){const q=questionText(question);r
 
 /** Select evidence for this question, without deriving totals or changing source values. */
 export function questionEvidence(question:string,evidence:AiEvidence[],publishedOfficial=false):AiEvidence[]{
- const intent=questionIntent(question),words=questionText(question).split(/[^a-z0-9]+/).filter(w=>w.length>3);
+ const q=questionText(question),intent=questionIntent(question),words=q.split(/[^a-z0-9]+/).filter(w=>w.length>3);
  const score=(e:AiEvidence)=>{
   if(e.id==='client-consumption-planning'&&/consum|variac|diferenca|historico|kwh|energia|previs|mes anterior/.test(questionText(question)))return 115;
   if(e.id==='contract-exposure'&&/contrat|flexibil|exced|limite|avuls|cobertura|proje/.test(questionText(question)))return 110;
   if(['context','library-availability','financial-coverage'].includes(e.id))return 100;
+  if(/reativ|fator de potencia|ultrapassagem/.test(q)&&(/^client-costs-|^consolidated-details$|^measurement-.*-reactive/.test(e.id)))return 95;
+  if(intent==='demand'&&(/^measurement-.*-demand|^consolidated-consumption$|^client-costs-/.test(e.id)))return 91;
+  if(intent==='economy'&&(/^(totals|consolidated-financial)$|^month-/.test(e.id)))return 91;
   if(intent==='supplier'&&e.id.startsWith('supplier-'))return 90;
   if(intent==='economy'&&e.id.startsWith('published-unit-'))return 90;
   if((publishedOfficial||intent==='regulation'||questionRegulation(question))&&e.id.startsWith('regulation-'))return 90;

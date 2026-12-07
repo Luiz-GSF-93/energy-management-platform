@@ -1,7 +1,7 @@
 import {BotReportsService,reportPeriod} from './bot-reports.service';
 import {PERMISSIONS as P} from '../../common/constants/permissions';
 const t:any={organizationId:'org',userId:'actor',roleId:'role',role:'consulta',scope:'organization',permissions:[P.INTELLIGENCE_AI_USE,P.DOCUMENTS_REPORTS_VIEW]};
-function fixture(){const rpc=jest.fn(async()=>({data:{customerId:'c1',units:[],groups:[]},error:null}));const license={available:jest.fn(async()=>true)},ai={interpret:jest.fn()},reports={one:jest.fn()},financial={reports:jest.fn(),portalApprovedPublications:jest.fn(async()=>[])},rag={retrieve:jest.fn(),retrieveClient:jest.fn()};const service=new BotReportsService({getClient:()=>({rpc})} as any,reports as any,financial as any,license as any,rag as any,ai as any,{list:jest.fn()} as any,{get:()=>false} as any);return {rpc,license,ai,reports,financial,rag,service};}
+function fixture(forecastEnabled=false){const rpc=jest.fn(async()=>({data:{customerId:'c1',units:[],groups:[]},error:null}));const license={available:jest.fn(async()=>true)},ai={interpret:jest.fn()},reports={one:jest.fn()},financial={reports:jest.fn(),portalApprovedPublications:jest.fn(async()=>[])},rag={retrieve:jest.fn(),retrieveClient:jest.fn()};const forecast={list:jest.fn()};const service=new BotReportsService({getClient:()=>({rpc})} as any,reports as any,financial as any,license as any,rag as any,ai as any,forecast as any,{get:()=>forecastEnabled?'true':false} as any);return {rpc,license,ai,reports,financial,rag,forecast,service};}
 describe('Isolated report and client authorization',()=>{
  it('rejects oversized client conversation memory before loading reports or calling a model',async()=>{const old=process.env.PORTAL_FINANCIAL_DETAIL_V2_ENABLED;process.env.PORTAL_FINANCIAL_DETAIL_V2_ENABLED='true';try{const f=fixture();await expect(f.service.ask({question:'E por dentro?',unitId:'ea1f0660-a111-4111-8111-111111111111',from:'2026-01',to:'2026-01',kind:'FINANCIAL',memory:Array(9).fill('ICMS?')},t,'client')).rejects.toThrow('oito');expect(f.rpc).not.toHaveBeenCalled();expect(f.ai.interpret).not.toHaveBeenCalled();}finally{if(old===undefined)delete process.env.PORTAL_FINANCIAL_DETAIL_V2_ENABLED;else process.env.PORTAL_FINANCIAL_DETAIL_V2_ENABLED=old;}});
 
@@ -10,6 +10,28 @@ describe('Isolated report and client authorization',()=>{
  it('rechecks revoked live membership and licence before subsequent queries',async()=>{const f=fixture();await f.service.clientUnits('2026-01','2026-02',t);f.rpc.mockResolvedValueOnce({data:null,error:{code:'42501'}} as any);await expect(f.service.clientUnits('2026-01','2026-02',t)).rejects.toThrow();f.license.available.mockResolvedValueOnce(false);await expect(f.service.clientUnits('2026-01','2026-02',t)).rejects.toThrow('licença');expect(f.ai.interpret).not.toHaveBeenCalled();});
  it.each([['2026-13','2026-13'],['2026-03','2026-01'],['2025-01','2026-01'],['anything','2026-01']])('rejects invalid or overlong periods %s %s',(from,to)=>expect(()=>reportPeriod(from,to)).toThrow());
  it('does not route a consulta user to backoffice or use draft norms',async()=>{const f=fixture();await expect(f.service.ask({question:'Qual regra?',reportId:'123',kind:'OPERATIONAL'},t,'backoffice')).rejects.toThrow();expect(f.reports.one).not.toHaveBeenCalled();expect(f.ai.interpret).not.toHaveBeenCalled();});
+});
+
+describe('Direct answers from scoped prepared consumption',()=>{
+ const unitId='ea1f0660-a111-4111-8111-111111111111';
+ const view={state:'AVAILABLE',years:[{rows:[{month:'2026-10',previousKwh:'100',publishedKwh:'125',simulatedKwh:'120',difference:{kwh:'25',percent:'25'},simulatedBy:'FORECAST_ENGINE'}]}]};
+ const base={unitId,from:'2026-01',to:'2026-12',kind:'OPERATIONAL'};
+ it.each([
+  ['Qual foi o consumo em outubro de 2026?','125 kWh'],
+  ['Qual a previsão de consumo para outubro?','120 kWh'],
+  ['Qual foi a variação percentual de consumo em 10/2026?','25%'],
+ ])('answers %s from the prepared row without reports or AI',async(question,value)=>{
+  const f=fixture(true);f.forecast.list.mockResolvedValue({preparedView:{},currentPlanning:[{unitId,annualComparison:view}]});
+  const result=await f.service.ask({...base,question},t,'client');
+  expect(result).toMatchObject({state:'READY',answer:expect.stringContaining(value)});expect(f.forecast.list).toHaveBeenCalledWith(t,unitId);
+  expect(f.rpc).not.toHaveBeenCalled();expect(f.ai.interpret).not.toHaveBeenCalled();expect(f.rag.retrieveClient).not.toHaveBeenCalled();
+ });
+ it('never uses a prepared comparison for a different unit',async()=>{
+  const f=fixture(true);f.forecast.list.mockResolvedValue({preparedView:{},currentPlanning:[{unitId:'other-unit',annualComparison:view}]});
+  f.rpc.mockResolvedValueOnce({data:null,error:{code:'42501'}} as any);
+  await expect(f.service.ask({...base,question:'Qual foi o consumo em outubro de 2026?'},t,'client')).rejects.toThrow('Vínculo');
+  expect(f.ai.interpret).not.toHaveBeenCalled();
+ });
 });
 
 describe('Published backoffice report integration',()=>{

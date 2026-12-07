@@ -31,3 +31,62 @@ export function allowsPreviousYearComparison(question:string,period:Period){
   return corresponding>=period.from&&corresponding<=period.to;
  });
 }
+
+
+type DirectMetric='realized'|'forecast'|'variation';
+type DirectConsumption={month:string;metric:DirectMetric};
+const monthNames='janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro'.split(' ');
+const namedMonth=monthNames.map(questionText);
+const monthPhrase=new RegExp(' (?:em|para|de|no mes de) ('+namedMonth.join('|')+')(?: (?:de )?(20[0-9]{2}))?$');
+const numericMonth=/ (?:em|para|de|no mes de) (20[0-9]{2}-(?:0[1-9]|1[0-2])|(?:0?[1-9]|1[0-2])\/20[0-9]{2})$/;
+const metrics:Record<DirectMetric,RegExp>={
+ realized:/^(?:(?:qual (?:foi|e) o )?consumo(?: de energia| apurado| realizado| publicado)?|quanto (?:eu )?consumi|quanto (?:a unidade )?consumiu)$/,
+ forecast:/^(?:(?:qual (?:foi|e) a )?previsao(?: de consumo)?|(?:qual (?:foi|e) o )?consumo previsto|quanto (?:eu )?vou consumir)$/,
+ variation:/^(?:(?:qual (?:foi|e) a )?(?:diferenca|variacao)(?: percentual)? (?:de|no) consumo)(?: (?:em relacao ao|comparad[ao] com o) ano anterior)?$/,
+};
+
+/** Recognize one metric and one month. Follow-up questions use the conversation. */
+export function directConsumption(question:string,period:Period):DirectConsumption|null{
+ const q=questionText(question).trim().replace(/[?!.]+$/,'').replace(/\s+/g,' ');
+ const date=q.match(monthPhrase)??q.match(numericMonth);
+ const subject=date?q.slice(0,date.index):q;
+ const metric=(Object.keys(metrics) as DirectMetric[]).find(key=>metrics[key].test(subject));
+ if(!metric)return null;
+ const [explicit]=questionMonths(q);
+ const named=date?namedMonth.indexOf(date[1]):-1;
+ let month=explicit??null;
+ if(named>=0&&period.from.slice(0,4)===period.to.slice(0,4))month??=period.from.slice(0,4)+'-'+String(named+1).padStart(2,'0');
+ if(!date&&period.from===period.to)month=period.from;
+ return month&&month>=period.from&&month<=period.to?{month,metric}:null;
+}
+
+const displayNumber=new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3});
+const amount=(input:unknown,suffix:string)=>{
+ if(typeof input!=='string'||!/^[-+]?\d+(?:\.\d+)?$/.test(input)||!Number.isFinite(Number(input)))return null;
+ return displayNumber.format(Number(input))+suffix;
+};
+
+export function directConsumptionAnswer(view:any,query:DirectConsumption){
+ const evidence=planningEvidence(view,{from:query.month,to:query.month});
+ if(!evidence)return null;
+ const {rows:[row]}=JSON.parse(evidence.value);
+ const period=monthNames[Number(query.month.slice(5))-1]+' de '+query.month.slice(0,4);
+ const realized=amount(row.realizedKwh,' kWh'),reference=amount(row.referenceKwh,' kWh');
+ let answer:string;
+ switch(query.metric){
+  case 'realized':
+   answer=realized?'Em '+period+', o consumo apurado foi de '+realized+'.':'O consumo apurado de '+period+' aguarda medição ou fechamento publicado.';
+   break;
+  case 'forecast':
+   answer=reference?'A '+(row.referenceMethod==='FORECAST_ENGINE'?'previsão':'simulação')+' de consumo para '+period+' é de '+reference+'.':'A referência de consumo para '+period+' ainda está indisponível.';
+   break;
+  case 'variation': {
+   const percent=amount(row.differencePercent,'%'),difference=amount(row.differenceKwh,' kWh');
+   const previous=amount(row.previousKwh,' kWh');
+   const missing=!realized?'o consumo apurado':!previous?'o histórico do mesmo mês do ano anterior':'uma base histórica acima de zero';
+   answer=percent&&difference?'Em '+period+', a variação foi de '+percent+' ('+difference+') em relação ao mesmo mês do ano anterior.':'A variação percentual de '+period+' depende de '+missing+'.';
+   break;
+  }
+ }
+ return {state:'READY' as const,answer,evidence:[evidence]};
+}
