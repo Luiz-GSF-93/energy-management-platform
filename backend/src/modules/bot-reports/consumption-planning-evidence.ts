@@ -40,9 +40,9 @@ const namedMonth=monthNames.map(questionText);
 const monthPhrase=new RegExp(' (?:em|para|de|no mes de) ('+namedMonth.join('|')+')(?: (?:de )?(20[0-9]{2}))?$');
 const numericMonth=/ (?:em|para|de|no mes de) (20[0-9]{2}-(?:0[1-9]|1[0-2])|(?:0?[1-9]|1[0-2])\/20[0-9]{2})$/;
 const metrics:Record<DirectMetric,RegExp>={
- realized:/^(?:(?:qual (?:foi|e) o )?consumo(?: de energia| apurado| realizado| publicado)?|quanto (?:eu )?consumi|quanto (?:a unidade )?consumiu)$/,
- forecast:/^(?:(?:qual (?:foi|e) a )?previsao(?: de consumo)?|(?:qual (?:foi|e) o )?consumo previsto|quanto (?:eu )?vou consumir)$/,
- variation:/^(?:(?:qual (?:foi|e) a )?(?:diferenca|variacao)(?: percentual)? (?:de|no) consumo)(?: (?:em relacao ao|comparad[ao] com o) ano anterior)?$/,
+ realized:/^(?:(?:qual (?:(?:foi|e) )?(?:o|meu) )?consumo(?: de energia| apurado| realizado| publicado)?|quanto (?:eu )?consumi|quanto (?:a unidade )?consumiu)$/,
+ forecast:/^(?:(?:qual (?:(?:foi|e) )?a )?previsao(?: de consumo)?|(?:qual (?:(?:foi|e) )?(?:o|meu) )?consumo previsto|quanto (?:eu )?vou consumir)$/,
+ variation:/^(?:(?:qual (?:(?:foi|e) )?a )?(?:diferenca|variacao)(?: percentual)? (?:de|no) consumo)(?: (?:em relacao ao|comparad[ao] com o) ano anterior)?$/,
 };
 
 /** Recognize one metric and one month. Follow-up questions use the conversation. */
