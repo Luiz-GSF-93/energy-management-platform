@@ -44,15 +44,29 @@ export function invoiceComponentTaxV3(c:any,p:any,libraries:any[]):InvoiceCompar
    const band=line.band,ds=demand.filter(row=>(row.period==='UNSPECIFIED'?'ALL':row.period)===band);
    const explicitUnused=ds.filter(row=>row.component==='DEMAND_UNUSED'||/DEMANDA\s+NAO\s+UTILIZADA/.test(norm(row.fields.description.text)));
    let used=ds.filter(row=>!explicitUnused.includes(row)),unused=explicitUnused;
+   let roundedPartition:{billedUnusedKw:string;calculatedUnusedKw:string}|undefined;
    if(!unused.length&&ds.length===2){
     const taxed=ds.filter(row=>row.fields.icmsAmount?.decimal&&dec(row.fields.icmsAmount.decimal)>0n),contract=c.unit[band==='PEAK'?'contracted_demand_peak':band==='OFF_PEAK'?'contracted_demand_off_peak':'contracted_demand'];
     if(contract==null||!Number.isFinite(Number(contract))||Number(contract)<=0)throw Error('Demanda contratada '+band+': cadastro sem valor positivo e nenhum período documental aprovado cobre a competência. Informe/confira o CUSD; biblioteca tarifária não precisa ser recadastrada.');
-    if(taxed.length!==1||ds.reduce((n,row)=>n+dec(row.fields.quantity.decimal),0n)!==dec(String(contract)))throw Error('Conferir a partição da demanda faturada contra a demanda contratada: '+band);
+    const quantities=ds.map(row=>String(row.fields.quantity.decimal??''));
+    const total=quantities.reduce((sum,q)=>sum+dec(q),0n),contracted=dec(String(contract));
+    const context=band+' · fatura '+quantities.join(' + ')+' kW · contratada '+contract+' kW';
+    if(taxed.length!==1)throw Error('Conferir a partição da demanda faturada contra a demanda contratada: '+context+'. Identifique na fatura uma única parcela utilizada com ICMS.');
     used=taxed;unused=ds.filter(row=>row!==taxed[0]);
-    if(dec(unused[0].fields.quantity.decimal)!==dec(String(contract))-dec(used[0].fields.quantity.decimal))throw Error('Demanda não utilizada diverge de contratada menos utilizada.');
+    const billedUnused=unused[0].fields.quantity.decimal!,calculatedUnused=contracted-dec(used[0].fields.quantity.decimal);
+    if(total!==contracted){
+     // Reconcile only rounding supported by the two printed quantities.
+     // Integer quantities carry too little precision to justify adjustment.
+     const precision=quantities.map(q=>q.split('.')[1]?.length??0);
+     const tolerance=precision.every(d=>d>=2)?precision.reduce((n,d)=>n+10n**BigInt(6-d),0n)/2n:0n;
+     const discrepancy=total>contracted?total-contracted:contracted-total;
+     if(calculatedUnused<=0n||dec(billedUnused)<=0n||discrepancy>tolerance)throw Error('Conferir a partição da demanda faturada contra a demanda contratada: '+context+'. Confira o CUSD da competência e as duas rubricas na fatura.');
+     roundedPartition={billedUnusedKw:billedUnused,calculatedUnusedKw:fixed(calculatedUnused,6)};
+     r.observations.push('Na memória ACR, a diferença de arredondamento entre as duas parcelas da demanda foi conciliada com o volume contratado. Quantidades e valores da fatura original foram preservados.');
+    }
    }
    if(!used.length||used.length>1||unused.length>1)throw Error('Parcelas de demanda ambíguas: '+band);
-   for(const [component,group] of [['TUSD_DEMAND_USED',used],['TUSD_DEMAND_UNUSED',unused]] as const){if(!group.length)continue;const q=group[0].fields.quantity.decimal;if(!q)throw Error('Quantidade faturada da demanda ausente.');adjusted.push({...line,component,label:component==='TUSD_DEMAND_USED'?'Demanda utilizada':'Demanda não utilizada',quantity:q,quantitySource:group[0].source,partitionMethod:explicitUnused.length?'EXPLICIT_BILLED_COMPONENT':'CONTRACT_TOTAL_MINUS_POSITIVE_ICMS_BILLED_SHARE'});}
+   for(const [component,group] of [['TUSD_DEMAND_USED',used],['TUSD_DEMAND_UNUSED',unused]] as const){if(!group.length)continue;const reconciliation=component==='TUSD_DEMAND_UNUSED'?roundedPartition:undefined;const q=reconciliation?.calculatedUnusedKw??group[0].fields.quantity.decimal;if(!q)throw Error('Quantidade faturada da demanda ausente.');adjusted.push({...line,component,label:component==='TUSD_DEMAND_USED'?'Demanda utilizada':'Demanda não utilizada',quantity:q,quantitySource:group[0].source,partitionMethod:reconciliation?'CONTRACT_MINUS_USED_PRINTED_ROUNDING':explicitUnused.length?'EXPLICIT_BILLED_COMPONENT':'CONTRACT_TOTAL_MINUS_POSITIVE_ICMS_BILLED_SHARE',...(reconciliation?{demandRounding:reconciliation}:{})});}
    const contract=c.unit[band==='PEAK'?'contracted_demand_peak':band==='OFF_PEAK'?'contracted_demand_off_peak':'contracted_demand'];
    if(contract!=null){const proof=demandConsumptionRule(String(contract),used[0].fields.quantity.decimal!);(r as any).demandRules=[...((r as any).demandRules??[]),{band,...proof,source:used[0].source}];
     const amountOnly=documentedDifferences.filter(row=>(row.period==='UNSPECIFIED'?'ALL':row.period)===band);

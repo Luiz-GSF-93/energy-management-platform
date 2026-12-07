@@ -79,6 +79,18 @@ const h={enabled:true,guidedReviewEnabled:true,unitId:'unit',month:props.month,t
  decisionFailure=false;await confirmDecision('approved-without-publication');assert.equal(publishedCallbacks,0);
  publicationReceipt={id:'pub',closingId:'different-closing',state:'PUBLISHED'};await confirmDecision('wrong-publication-source');assert.equal(publishedCallbacks,0);
  publicationReceipt={id:'pub',closingId:decisionRow.id,state:'PUBLISHED'};await confirmDecision('atomic-publication-confirmed');assert.equal(publishedCallbacks,1);assert.equal(decisionPosts,4);
+ let staleDecisions=0,staleRefreshes=0;
+ api=async(p,o)=>{
+  if(p.endsWith('/decision')&&o?.method==='POST'){staleDecisions++;throw Object.assign(Error('As fontes desta versão mudaram. Reprepare o fechamento.'),{status:409});}
+  if(p==='/api/v1/eva-assisted-closing'&&o?.method==='POST'){staleRefreshes++;return {row:{...decisionRow,id:'fresh-sources',version:2}};}
+  return {...h,approvalPublishes:true,rows:[staleRefreshes?{...decisionRow,id:'fresh-sources',version:2}:decisionRow],publications:[]};
+ };
+ await confirmDecision('stale-sources');
+ assert(document.body.textContent.includes('As fontes desta versão mudaram'));
+ assert([...document.querySelectorAll('button')].find(b=>b.textContent==='Aprovar').disabled);
+ await click('Repreparar com as fontes atuais');
+ assert.equal(staleDecisions,1);assert.equal(staleRefreshes,1);
+ assert(document.body.textContent.includes('Versão 2'));
  await act(async()=>root.unmount());
  console.log('PASS assisted UI: disabled fallback, read-only sources, explicit human decision, incomplete guard, rejected correction, no uncertain retry and identity reset.');
  }finally{dom.window.close()}})().catch(e=>{console.error(e);process.exitCode=1});
