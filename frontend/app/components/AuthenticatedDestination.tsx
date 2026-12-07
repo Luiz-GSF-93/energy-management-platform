@@ -4,9 +4,10 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/app/providers';
 import { apiRequest } from '@/app/lib/api/client';
 import { normalizeAuthContext } from '@/app/lib/auth/organization-context';
+import { takePortalEntry } from '@/app/lib/auth/portal-entry';
 import { Alert, Button, LoadingState } from '@/app/components/ui';
 
-// Login and MFA use the same server-derived audience; no email or URL overrides.
+// Login and MFA use the same server-derived audience.
 export default function AuthenticatedDestination() {
   const { context, logout } = useAuth(), router = useRouter();
   const [error, setError] = useState(''), [revision, setRevision] = useState(0);
@@ -18,7 +19,10 @@ export default function AuthenticatedDestination() {
         const current = normalizeAuthContext(context);
         if (current.scope === 'global' || current.accessMode === 'platform_operation' ||
             current.currentOrganization.role !== 'consulta') {
-          if (!abort.signal.aborted) router.replace('/backoffice/dashboard');
+          if (!abort.signal.aborted) {
+            takePortalEntry();
+            router.replace('/backoffice/dashboard');
+          }
           return;
         }
         const access = await apiRequest<{organizationId: string; audience: string}>(
@@ -27,7 +31,10 @@ export default function AuthenticatedDestination() {
             !['client', 'backoffice'].includes(access.audience)) {
           throw new Error('O contexto de acesso mudou. Confira seu acesso novamente.');
         }
-        if (!abort.signal.aborted) router.replace(access.audience === 'client' ? '/portal' : '/backoffice/dashboard');
+        if (!abort.signal.aborted) {
+          const portalEntry = takePortalEntry();
+          router.replace(access.audience === 'client' ? portalEntry : '/backoffice/dashboard');
+        }
       } catch (e) {
         if (!abort.signal.aborted) setError(e instanceof Error ? e.message : 'Não foi possível conferir seu ambiente.');
       }
