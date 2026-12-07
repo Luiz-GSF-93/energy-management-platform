@@ -15,6 +15,7 @@ import {PERMISSIONS as P} from '../../common/constants/permissions';
 import {reportHash} from '../reports/report.projection';
 import {publicContractExposure} from './contract-exposure';
 import {climateCycleSummary} from './climate-summary';
+import {historicalContractingScenario} from './historical-contracting';
 
 @Injectable()
 export class PublishedClientForecastService {
@@ -72,7 +73,12 @@ export class PublishedClientForecastService {
   const rows=data.rows.map((r:any)=>{
    const b=r.body;
    if(r.organization_id!==t.organizationId||r.customer_id!==data.customerId||b?.organizationId!==t.organizationId||b.customerId!==data.customerId||b.unitId!==r.consumer_unit_id||b.asOfMonth!==r.cutoff||r.payload_hash!==reportHash(b)||!r.publishedAt||!r.validatedAt)throw new InternalServerErrorException('Integridade da previsão indisponível.');
-   return {id:r.id,version:r.version,unitId:r.consumer_unit_id,unitName:r.unitName,asOfMonth:b.asOfMonth,publishedAt:r.publishedAt,
+   let contractingScenario;
+   if(b.future.length){
+    try{contractingScenario=historicalContractingScenario({organizationId:t.organizationId,customerId:data.customerId,unitId:r.consumer_unit_id},b.actual,b.future,b.asOfMonth,r.publishedAt);}
+    catch{/* A legacy snapshot can lack the validated evidence required for an estimated range. */}
+   }
+   return {id:r.id,version:r.version,unitId:r.consumer_unit_id,unitName:r.unitName,asOfMonth:b.asOfMonth,publishedAt:r.publishedAt,contractingScenario,
     formulaVersion:b.formulaVersion,method:b.method,weatherStatus:b.weatherStatus,climateSummary:climateCycleSummary(b.climateAssessment),contractExposure:publicContractExposure(b.contractExposure),
     actual:b.actual.map((a:any)=>({month:a.month,consumptionKwh:a.consumptionKwh})),
     future:b.future.map((a:any)=>({month:a.month,predictedKwh:a.predictedKwh,expansionKwh:a.expansionKwh,averageBasis:a.averageBasis})),
