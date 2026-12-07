@@ -13,6 +13,7 @@ import {
   LoadingState,
 } from '@/app/components/ui';
 import { useAuth } from '@/app/providers';
+import { rememberPortalEntry } from '@/app/lib/auth/portal-entry';
 
 interface ProtectedRouteProps {
   children: ReactNode;
@@ -29,8 +30,12 @@ export default function ProtectedRoute({
   } = useAuth();
 
   useEffect(() => {
-    if(status==='mfa_required'){router.replace('/auth/mfa');}
+    if (status === 'mfa_required') {
+      rememberPortalEntry();
+      router.replace('/auth/mfa');
+    }
     if (status === 'unauthenticated') {
+      rememberPortalEntry();
       router.replace('/auth/login');
     }
   }, [router, status]);
