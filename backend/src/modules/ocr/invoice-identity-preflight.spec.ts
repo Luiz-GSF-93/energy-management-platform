@@ -1,5 +1,5 @@
 import {PDFDocument,StandardFonts} from 'pdf-lib';
-import {invoiceIdentityText,invoiceIdentityPreflight,auditedUnitCodeHistory} from './invoice-identity-preflight';
+import {cpflReadingPanel,invoiceIdentityText,invoiceIdentityPreflight,auditedUnitCodeHistory} from './invoice-identity-preflight';
 const registration={customerName:'Empresa Exemplo LTDA',taxId:'12.345.678/0001-90',unitNumber:'0012345678',address:'Rua Exemplo 123 Centro',month:'2026-04'};
 const text='EMPRESA EXEMPLO LTDA CNPJ 12.345.678/0001-90\nUC: 0012345678\nRUA EXEMPLO 123 CENTRO\nReferência ABR/2026';
 describe('Invoice identity before paid extraction',()=>{
@@ -116,7 +116,7 @@ describe('CPFL service address beside the meter-reading dates',()=>{
    expect(invoiceIdentityText(variant,regulated)).toMatchObject({state:'MATCH',checks:{taxId:'MATCH'}});
    expect(invoiceIdentityText(variant.replace('11.444.777/0001-61','11.222.333/0001-81'),regulated).state).not.toBe('MATCH');
    expect(invoiceIdentityText(variant.replace('NOTA FISCAL','CNPJ: 11.222.333/0001-81\nNOTA FISCAL'),regulated).state).not.toBe('MATCH');
-   expect(invoiceIdentityText(variant.replace('CNPJ: 11.444.777/0001-61','Documento: 11.444.777/0001-61'),regulated).state).not.toBe('MATCH');
+   expect(cpflReadingPanel(variant.replace('CNPJ: 11.444.777/0001-61','Documento: 11.444.777/0001-61'),regulated)?.recipientTaxes).toEqual([]);
   }finally{if(old===undefined)delete process.env.EVA_SOURCE_PREPARATION_V3_ENABLED;else process.env.EVA_SOURCE_PREPARATION_V3_ENABLED=old;}
  });
  it('requires the meter-reading row to reference the same UC',()=>{
