@@ -106,6 +106,19 @@ describe('CPFL service address beside the meter-reading dates',()=>{
  it('recognizes the UC from the confirmed reading panel when the header omits it',()=>{
   expect(invoiceIdentityText(text.replace('UC 2.326.318.035-28\n',''),r)).toMatchObject({state:'MATCH',checks:{unit:'MATCH'}});
  });
+ it('finds the labelled recipient CNPJ after the reading panel, away from the customer name and issuer',()=>{
+  const old=process.env.EVA_SOURCE_PREPARATION_V3_ENABLED;
+  process.env.EVA_SOURCE_PREPARATION_V3_ENABLED='true';
+  const variant=text.replace('INSC. EST: 123 / CNPJ: 12.345.678/0001-90','').replace('CPFL Paulista','CPFL Paulista\nCNPJ: 11.222.333/0001-81')
+   +'\nJARDIM CIDADE - SP\n12345-000\nACESSE AQUI O XML DA SUA NF\nCNPJ: 11.444.777/0001-61\nNOTA FISCAL N° 123';
+  const regulated={...r,taxId:'11444777000161'};
+  try{
+   expect(invoiceIdentityText(variant,regulated)).toMatchObject({state:'MATCH',checks:{taxId:'MATCH'}});
+   expect(invoiceIdentityText(variant.replace('11.444.777/0001-61','11.222.333/0001-81'),regulated).state).not.toBe('MATCH');
+   expect(invoiceIdentityText(variant.replace('NOTA FISCAL','CNPJ: 11.222.333/0001-81\nNOTA FISCAL'),regulated).state).not.toBe('MATCH');
+   expect(invoiceIdentityText(variant.replace('CNPJ: 11.444.777/0001-61','Documento: 11.444.777/0001-61'),regulated).state).not.toBe('MATCH');
+  }finally{if(old===undefined)delete process.env.EVA_SOURCE_PREPARATION_V3_ENABLED;else process.env.EVA_SOURCE_PREPARATION_V3_ENABLED=old;}
+ });
  it('requires the meter-reading row to reference the same UC',()=>{
   const different=text.replace('EMPRESA EXEMPLO\n2.326.318.035-28','EMPRESA EXEMPLO\n2.326.318.035-29');
   expect(invoiceIdentityText(different,r).state).not.toBe('MATCH');
