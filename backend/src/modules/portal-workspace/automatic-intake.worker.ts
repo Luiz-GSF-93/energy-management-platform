@@ -9,6 +9,7 @@ import {acceptedIdentityContinuation} from './identity-continuation';
 import {SUPPLIER_COST_DRAFT_VERSION} from '../ocr/supplier-invoice-cost-draft';
 import {xmlIntakeDiagnostic} from './xml-intake-context';
 import {companyTaxIdentity} from '../ocr/eva-preparation-policy';
+import {cpflReadingPanel} from '../ocr/invoice-identity-preflight';
 import {readFiscalXml,xmlUnitMatch,fiscalSupplyMonths} from '../ocr/fiscal-xml';
 import {captureInvoiceAssessment} from '../ocr/invoice-assessment';
 import {AneelTariffFlagsService} from '../ocr/aneel-tariff-flags.service';
@@ -122,6 +123,21 @@ export class AutomaticIntakeWorker implements OnModuleInit,OnModuleDestroy{
        if(selected&&identityReview?.periodAttestation&&acceptedIdentityContinuation(identityReview,identityDiagnostic)){
         matches.push({version:'automatic-intake-context-1',state:'MATCH',fileHash:i.file_hash,customerId:customer.id,unitId:selected.id,month:i.hints.month,documentType:'INVOICE_SUPPLIER',checks:{taxId:'MATCH',unit:'CONFIRMED',period:'CONFIRMED'},sourcePages:pages.map(p=>p.page),identityAttestation:identityDiagnostic,financialApproval:false});
         continue;
+       }
+       // Keep a confirmed CPFL document moving when the generic layout
+       // matcher cannot consume the same structured panel. The operator's
+       // attestation and each independently read identity field are required.
+       if(raw&&!xml&&!i.external&&customer.id===i.customer_id&&selected&&
+        identityDiagnostic?.documentType==='INVOICE_DISTRIBUTOR'&&
+        identityDiagnostic.fields.every((field:any)=>field.status==='MATCH')&&
+        acceptedIdentityContinuation(identityReview,identityDiagnostic)){
+        const panel=cpflReadingPanel(identityText,{customerName:customer.company_name,unitNumber:selected.consumer_unit_number,address:selected.address});
+        if(panel&&companyTaxIdentity(customer.document,panel.recipientTaxes,{unit:true,address:true,period:true}).relation==='EXACT'){
+         matches.push({version:'automatic-intake-context-1',state:'MATCH',fileHash:i.file_hash,customerId:customer.id,
+          unitId:selected.id,month:i.hints.month,documentType:'INVOICE_DISTRIBUTOR',
+          checks:{taxId:'MATCH',unit:'MATCH',address:'MATCH',period:'MATCH'},sourcePages:pages.map(p=>p.page),financialApproval:false});
+         continue;
+        }
        }
        if(xml){
         const supplyMonths=fiscalSupplyMonths(xml.fiscal),month=supplyMonths.length===1?supplyMonths[0]:null;
