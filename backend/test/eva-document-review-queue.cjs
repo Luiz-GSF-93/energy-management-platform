@@ -116,6 +116,18 @@ await db.query("UPDATE eva_assisted_closing_versions SET report=report||jsonb_bu
 await db.query("UPDATE eva_assisted_closing_versions SET report=(SELECT report FROM eva_assisted_closing_versions WHERE id=$1) WHERE id=$2",[id(30),id(31)]);
 await db.query("INSERT INTO eva_closing_publication_events VALUES('org',$1,2,'WITHDRAWN')",[id(130)]);ok((await call('status',{closingId:id(31)})).row.id===id(31));
 await db.query("INSERT INTO eva_closing_publication_events VALUES('org',$1,3,'PUBLISHED')",[id(130)]);await db.query("INSERT INTO eva_assisted_closing_events(organization_id,closing_id,sequence,state) VALUES('org',$1,2,'APPROVED')",[id(31)]);ok((await call('status',{closingId:id(31)})).row.stage==='PUBLICATION');
+// Read-only queue visibility keeps receipts and decisions available.
+await db.exec(fs.readFileSync(__dirname+'/../src/database/migrations/20261403_eva_review_queue_pending_only.sql','utf8'));
+await db.exec("UPDATE documents SET file_verified=false WHERE id='invoice2'");
+ok((await call('list',{stage:'DRAFT'})).total===0);
+ok(!(await call('list',{stage:'ALL'})).rows.some(r=>r.id===id(19)));
+ok((await call('status',{closingId:id(19)})).row.stage==='INPUT');
+await db.exec("UPDATE documents SET file_verified=true WHERE id='invoice2'");
+ok((await call('list',{stage:'INPUT'})).rows.some(r=>r.id===id(19)));
+q=await call('list',{stage:'APPROVAL'},'manager','mgr');ok(q.rows.some(r=>r.id===id(18)&&r.stage==='APPROVAL'));
+await closing(32,id(1),22,false);await db.query("UPDATE eva_assisted_closing_versions SET month='2026-03',report=jsonb_set(report,'{approvalEligible}','false')||jsonb_build_object('missing',jsonb_build_array('New incomplete sources')) WHERE id=$1",[id(32)]);
+ok(!(await call('list',{stage:'ALL'})).rows.some(r=>r.id===id(32)));
+ok((await call('status',{closingId:id(32)})).row.stage==='REVISION');
 console.log('Document review queue SQL:',checks,'checks passed');
 }finally{await db.close()}})().catch(e=>{console.error(e);process.exitCode=1});
 
