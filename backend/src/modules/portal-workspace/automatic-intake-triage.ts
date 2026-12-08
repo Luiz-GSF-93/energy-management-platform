@@ -1,7 +1,7 @@
 import {invoiceCustomerNameMatches} from '../ocr/invoice-customer-name';
 import {companyTaxIdentity} from '../ocr/eva-preparation-policy';
 import {createHash} from 'node:crypto';
-import {invoiceAddressMatches,invoiceIdentityText} from '../ocr/invoice-identity-preflight';
+import {cpflReadingAddress,invoiceAddressMatches,invoiceIdentityText} from '../ocr/invoice-identity-preflight';
 import {supplierDocumentKind,supplierRecipientText} from '../ocr/supplier-invoice-proposal';
 import {intakeMonthCandidates,IntakePage,IntakeCustomer,IntakeUnit} from './automatic-intake-context';
 const norm=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
@@ -27,10 +27,11 @@ export function intakeIdentityDiagnostic(pages:IntakePage[],c:IntakeCustomer,u:I
  const ids=[...recipient.matchAll(/\b[0-9A-Z]{2}\.?[0-9A-Z]{3}\.?[0-9A-Z]{3}\s*\/?\s*[0-9A-Z]{4}-?[0-9]{2}\b/g)].map(m=>compact(m[0]));
  const explicitTax=!supplier?[...t.matchAll(/INSC\.?\s*EST[^\n]*?CNPJ\s*:\s*([0-9A-Z./-]+)/g)].map(m=>compact(m[1])):[];
  const taxes=[...new Set(explicitTax.length?explicitTax:ids)];
- const tax=compact(c.document),addressMatch=invoiceAddressMatches(recipient,u.address);
+ const readingAddress=!supplier?cpflReadingAddress(text,{customerName:c.company_name,unitNumber:u.consumer_unit_number,address:u.address}):null;
+ const tax=compact(c.document),addressMatch=!!readingAddress||invoiceAddressMatches(recipient,u.address);
  const addressLines=recipient.split('\n').map(s=>s.trim()).filter(s=>/^(?:RUA|R\.?\s|AVENIDA|AV\.?\s|A[ \t]+V[ \t]+|RDV\s|ROD\.?\s|RODOVIA\s|ESTRADA\s|ESVC\s|EVC\s|CRT\s)/.test(norm(s))&&/(?:\d|S\s*\/\s*N)/.test(s));
  // Address mismatch requires an actual, unique printed street. Never use labels alone.
- const addresses=addressMatch?[u.address]:[...new Map(addressLines.map(line=>[compact(line),line])).values()];
+ const addresses=addressMatch?[readingAddress??u.address]:[...new Map(addressLines.map(line=>[compact(line),line])).values()];
  const codes=[...t.matchAll(/(?:NUMERO\s+DA\s+INSTALACAO|CODIGO\s+DA\s+INSTALACAO|UNIDADE\s+CONSUMIDORA|\bUC\b|\bINSTALACAO)\s*(?:N[º°.]?|:)?\s*([0-9][0-9.-]{4,30})\b/g)].map(m=>compact(m[1]));
  const uc=[...new Set(codes)],accepted=new Set([u.consumer_unit_number,...u.aliases??[]].map(compact)),unknown=uc.filter(v=>!accepted.has(v));
  const months=intakeMonthCandidates(text),proof=invoiceIdentityText(text,{customerName:c.company_name,taxId:c.document,unitNumber:u.consumer_unit_number,address:u.address,month,auditedUnitNumbers:u.aliases});
@@ -39,7 +40,7 @@ export function intakeIdentityDiagnostic(pages:IntakePage[],c:IntakeCustomer,u:I
  const field=(key:string,label:string,expected:string,found:string[],status:Field['status'],reason:string):Field=>({key,label,expected,found:found.slice(0,8),status,pages:foundPages(found),reason});
  const fields:Field[]=[
   field('taxId','CNPJ do destinatário',c.document,taxes,taxes.length===1?(taxes[0]===tax||taxIdentity.relation==='SAME_ROOT'?'MATCH':'MISMATCH'):'INCONCLUSIVE',taxIdentity.relation==='SAME_ROOT'?taxIdentity.reason:taxes.length===1?'CNPJ localizado no bloco do destinatário.':'CNPJ do destinatário ausente ou ambíguo; emitente não é destinatário.'),
-  field('address','Endereço da unidade',u.address,addresses,addressMatch?'MATCH':addresses.length===1?'MISMATCH':'INCONCLUSIVE',addressMatch?'Conteúdo do endereço preservado, ignorando pontuação e espaços.':'Confira logradouro, número/km e complemento no destinatário.'),
+  field('address','Endereço da unidade',u.address,addresses,addressMatch?'MATCH':addresses.length===1?'MISMATCH':'INCONCLUSIVE',readingAddress?'Endereço conferido no quadro de leitura da UC.':addressMatch?'Conteúdo do endereço preservado, ignorando pontuação e espaços.':'Confira logradouro, número/km e complemento no destinatário.'),
   field('unit','UC / instalação',u.consumer_unit_number,uc,uc.length?(unknown.length?'MISMATCH':'MATCH'):proof.checks.unit==='MATCH'?'MATCH':'INCONCLUSIVE',unknown.length?'Código impresso diferente do cadastro e do histórico autorizado.':'Usar apenas código explícito, nunca medidor ou código de barras.'),
   field('period','Competência de fornecimento',month,months,months.length===1?(months[0]===month?'MATCH':'MISMATCH'):'INCONCLUSIVE','Emissão e vencimento não substituem competência.')
  ];
