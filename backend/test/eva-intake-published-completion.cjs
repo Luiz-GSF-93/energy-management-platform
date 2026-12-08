@@ -18,7 +18,23 @@ INSERT INTO eva_assisted_closing_events VALUES('00000000-0000-4000-8000-00000000
 INSERT INTO eva_closing_publications VALUES('00000000-0000-4000-8000-000000000004','org','client','00000000-0000-4000-8000-000000000002','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','00000000-0000-4000-8000-000000000003','2026-05-20T12:00:00Z');
 INSERT INTO eva_closing_publication_events VALUES('org','00000000-0000-4000-8000-000000000004','PUBLISHED',1);`);
 await db.exec(fs.readFileSync(__dirname+'/../src/database/migrations/20261239_eva_intake_completion_projection.sql','utf8'));
+await db.exec(`CREATE SCHEMA portal_scope;
+ CREATE FUNCTION portal_scope.function_signature(oid) RETURNS text LANGUAGE sql AS $body$ SELECT md5(pg_get_functiondef($1)) $body$;
+ CREATE TABLE portal_scope.routines(original_oid oid PRIMARY KEY,original_name text,source_hash text,root boolean);
+ INSERT INTO portal_scope.routines SELECT oid,proname,portal_scope.function_signature(oid),true
+ FROM pg_proc WHERE oid='public.eva_intake_published_completions(text,uuid[])'::regprocedure;`);
+const originalSignature='public.eva_intake_published_completions(text,uuid[])';
+const baseline=(await db.query('select pg_get_functiondef($1::regprocedure) as body',[originalSignature])).rows[0].body;
+await db.exec(baseline.replace('FUNCTION public.eva_intake_published_completions','FUNCTION portal_scope.eva_intake_published_completions'));
 await db.exec(fs.readFileSync(__dirname+'/../src/database/migrations/20261404_eva_intake_completion_unit_scope.sql','utf8'));
+const isCurrent=()=>db.query('SELECT source_hash=portal_scope.function_signature(original_oid) AS valid FROM portal_scope.routines').then(r=>r.rows[0].valid);
+assert.equal(await isCurrent(),false,'changing the public function invalidates the scoped runtime witness');
+const synchronize=fs.readFileSync(__dirname+'/../src/database/migrations/20261406_portal_completion_runtime_sync.sql','utf8');
+await db.exec(synchronize);
+assert.equal(await isCurrent(),true,'synchronization restores the witness');
+await db.exec(synchronize);
+assert.equal(await isCurrent(),true,'the migration is safe to replay');
+checks+=3;
 const call=(org='org',ids=[id(1)])=>db.query('select eva_intake_published_completions($1,$2::uuid[]) data',[org,ids]).then(r=>r.rows[0].data);
 let result=await call();assert.equal(result.length,1);assert.deepEqual(Object.keys(result[0]).sort(),['closingId','id','publicationId','publishedAt']);checks++;assert.equal((await db.query('select state from eva_automatic_intakes')).rows[0].state,'UNKNOWN');checks++;
 await db.exec(`BEGIN;
