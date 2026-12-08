@@ -68,6 +68,16 @@ describe('saved invoice coverage continuation',()=>{
  const allocation={documentId:'old-note',fileHash:'a'.repeat(64),coverage:'FULL',reason:'Confirmação anterior preservada para conferir.'};
  it('turns an unavailable confirmed invoice into a specific pending source without discarding the decision',()=>{const c={manualOverrides:{supplierInvoiceAllocation:allocation},contractDraft:{supplier:{totalAmount:'999.00'}}},before=JSON.stringify(c),r=withSupplierInvoiceContinuation(c,null);expect(r.contractDraft).toBeNull();expect(r.manualOverrides.supplierInvoiceAllocation).toBe(allocation);expect(r.supplierInvoiceAllocationReview).toMatchObject({code:'SUPPLIER_INVOICE_REVIEW',documentId:'old-note',financialApproval:false});expect(JSON.stringify(c)).toBe(before);});
  it('retains a changed-invoice explanation without asserting the previous coverage',()=>{const draft={source:{},requirements:[{code:'SUPPLIER_INVOICE_REVIEW',message:'A nota mudou depois da confirmação de cobertura.'}]},r=withSupplierInvoiceContinuation({manualOverrides:{supplierInvoiceAllocation:allocation}},draft);expect(r.contractDraft).toBe(draft);expect(r.supplierInvoiceAllocationReview.message).toContain('A nota mudou');});
+ it('only reports missing measurements when the verified invoice still matches the saved decision',()=>{
+  const c={manualOverrides:{supplierInvoiceAllocation:allocation}};
+  const draft={
+   source:{kind:'VERIFIED_INVOICE',documentId:allocation.documentId,fileHash:allocation.fileHash},
+   requirements:[{code:'SUPPLIER_MEASUREMENTS',message:'Confira as medições.'}],
+  };
+  expect(withSupplierInvoiceContinuation(c,draft)).toEqual({...c,contractDraft:draft});
+  const changed={...draft,source:{...draft.source,fileHash:'changed'}};
+  expect(withSupplierInvoiceContinuation(c,changed)).toHaveProperty('supplierInvoiceAllocationReview.code','SUPPLIER_INVOICE_REVIEW');
+ });
  it('leaves verified current coverage and the existing set verification unchanged',()=>{const draft={source:{allocation}},c={manualOverrides:{supplierInvoiceAllocation:allocation}};expect(withSupplierInvoiceContinuation(c,draft)).toEqual({...c,contractDraft:draft});expect(withSupplierInvoiceContinuation({...c,supplierInvoiceProposal:{setVersion:1}},null)).not.toHaveProperty('supplierInvoiceAllocationReview');expect(withSupplierInvoiceContinuation({},null)).toEqual({});});
 });
 
