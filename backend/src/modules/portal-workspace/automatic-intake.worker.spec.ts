@@ -124,6 +124,25 @@ describe('Automatic intake durable orchestration',()=>{
   });
   await f.worker.runOnce();expect(f.actions.map(a=>a[0])).toEqual(accepted?['recognized','linked']:['review']);expect(f.connector.submit).not.toHaveBeenCalled();expect(f.ai.interpret).not.toHaveBeenCalled();expect(f.closing.prepareInvoice).not.toHaveBeenCalled();
  });
+ it.each([false,true])('archives a CPFL reading panel with low OCR confidence only after the audited identity decision: %s',async accepted=>{
+  const f=fixture('RECOGNIZING'),month='2026-10',unit='1234567';
+  f.intake.hints={unitId:'unit',month};
+  const address='EST MUN ESTRADA SINTETICA, 41-099 BL B JARDIM';
+  const text=['CPFL Paulista','EMPRESA SINTETICA','EST MUN OUTRA RODOVIA 90','JARDIM',
+   'Número da UC','Leitura atual','Leitura anterior','Nº de dias','EMPRESA SINTETICA',
+   unit,'31/10/2026','01/10/2026','31','EST MUN ESTRADA SINTETICA, 41-099 BL B','Próxima Leitura 30/11/2026',
+   'JARDIM CIDADE - SP','12345-000','CNPJ: 11.222.333/0001-81','NOTA FISCAL Nº 123','Referência OUT/2026'].join('\n');
+  f.intake.raw_result={content:text,pages:[{pageNumber:1,lines:text.split('\n').map(content=>({content})),words:[]}]};
+  const previous=f.rpc.getMockImplementation()!;
+  f.rpc.mockImplementation(async(name,b)=>{
+   if(name==='eva_intake_work_context')return {data:{intake:f.intake,delegate:{userId:'actor',roleId:'role',role:'operacional'},customers:[{id:'client',document:'11222333000181',company_name:'EMPRESA SINTETICA'}],units:[{id:'unit',customer_id:'client',consumer_unit_number:unit,address}]}} as any;
+   if(name==='eva_intake_identity_resume_proof')return {data:{accepted,address:accepted?'EST MUN ESTRADA SINTETICA, 41-099 BL B':null}} as any;
+   return previous(name,b);
+  });
+  await f.worker.runOnce();
+  expect(f.actions.map(a=>a[0])).toEqual(accepted?['recognized','linked']:['review']);
+  expect(f.connector.submit).not.toHaveBeenCalled();
+ });
  it('honors a queued justified binding after the diagnostic without restarting OCR',async()=>{
   const f=fixture('OCR_POLLING'),previous=f.rpc.getMockImplementation()!;
   f.intake.hints={unitId:'unit',month:'2026-07'};
