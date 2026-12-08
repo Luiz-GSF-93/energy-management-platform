@@ -20,25 +20,34 @@ export function invoiceAddressMatches(text:string,address:string|null){
 
 /** Read the service address tied to the printed UC in the CPFL reading panel.
  * The recipient's billing street is separate and may use a different number. */
-export function cpflReadingAddress(text:string,registration:Pick<InvoiceRegistration,'customerName'|'unitNumber'|'address'>){
+export function cpflReadingPanel(text:string,registration:Pick<InvoiceRegistration,'customerName'|'unitNumber'|'address'>){
  const lines=norm(text).split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
  const cpfl=compact(text);
  if(!cpfl.includes('CPFLPAULISTA')&&!cpfl.includes('COMPANHIAPAULISTADEFORCAELUZ'))return null;
  const expected=compact(registration.address),unit=compact(registration.unitNumber);
  if(expected.length<12||unit.length<5)return null;
- const rows=[...lines.join('\n').matchAll(/(?:^|\n)(?:(?:NUMERO|CODIGO)\s+D[AE]\s+(?:UC|INSTALACAO)|UNIDADE CONSUMIDORA)\s*:?\nLEITURA\s+ATUAL\s*:?\nLEITURA\s+ANTERIOR\s*:?\n(?:N(?:[º°.]|O)?\s*(?:DE\s+)?)?DIAS\s*:?\n[^\n]{8,180}\n([\d.-]{5,30})\n\d{2}\/\d{2}\/\d{4}\n\d{2}\/\d{2}\/\d{4}\n(?:[1-9]|[1-5]\d|6[0-2])\n(?:ENDERECO\s+DA\s+INSTALACAO\s*:\s*)?([^\n]{12,150})\n(?:DATA DA )?PROXIMA LEITURA\b/g)];
+ const content=lines.join('\n');
+ const rows=[...content.matchAll(/(?:^|\n)(?:(?:NUMERO|CODIGO)\s+D[AE]\s+(?:UC|INSTALACAO)|UNIDADE CONSUMIDORA)\s*:?\nLEITURA\s+ATUAL\s*:?\nLEITURA\s+ANTERIOR\s*:?\n(?:N(?:[º°.]|O)?\s*(?:DE\s+)?)?DIAS\s*:?\n[^\n]{8,180}\n([\d.-]{5,30})\n\d{2}\/\d{2}\/\d{4}\n\d{2}\/\d{2}\/\d{4}\n(?:[1-9]|[1-5]\d|6[0-2])\n(?:ENDERECO\s+DA\s+INSTALACAO\s*:\s*)?([^\n]{12,150})\n(?:DATA DA )?PROXIMA LEITURA\b/g)];
  if(!rows.length||rows.some(row=>compact(row[1])!==unit))return null;
  const addresses=[...new Set(rows.map(row=>row[2]))];
  if(addresses.length!==1)return null;
- const printed=addresses[0];
- if(compact(printed)===expected)return printed;
- // Some municipal-road layouts print the block in the reading panel and
- // the neighborhood separately in the named recipient block. Preserve every
- // house and block character and require the standalone neighborhood in the source.
- const parts=/^(EST(?:RADA)?\.?\s+MUN(?:ICIPAL)?\.?\s+.+\d.+\sBL\s+[A-Z0-9]{1,4})\s+([A-Z]{3,32})$/.exec(norm(registration.address??'').trim());
- if(!parts||compact(parts[1])!==compact(printed))return null;
- const recipient=lines.findIndex(line=>invoiceCustomerNameMatches(line,registration.customerName));
- return recipient>=0&&lines.slice(recipient+1,recipient+6).includes(parts[2])?printed:null;
+ const address=addresses[0];
+ if(compact(address)!==expected){
+  // Some municipal-road layouts print the block in the reading panel and
+  // the neighborhood separately in the named recipient block. Preserve every
+  // house and block character and require the standalone neighborhood in the source.
+  const parts=/^(EST(?:RADA)?\.?\s+MUN(?:ICIPAL)?\.?\s+.+\d.+\sBL\s+[A-Z0-9]{1,4})\s+([A-Z]{3,32})$/.exec(norm(registration.address??'').trim());
+  const recipient=lines.findIndex(line=>invoiceCustomerNameMatches(line,registration.customerName));
+  if(!parts||compact(parts[1])!==compact(address)||recipient<0||!lines.slice(recipient+1,recipient+6).includes(parts[2]))return null;
+ }
+ // Some issues print the recipient CNPJ after the installation postcode,
+ // just before the NF3e heading. Keep the issuer header out of this window.
+ const recipientTaxes=[...new Set(rows.flatMap(row=>{
+  const start=row.index!+row[0].length,tail=content.slice(start,start+360);
+  const invoice=/\nNOTA FISCAL\s+N/.exec(tail);
+  return invoice?[...tail.slice(0,invoice.index).matchAll(/\nCNPJ\s*:\s*([0-9A-Z]{2}\.?[0-9A-Z]{3}\.?[0-9A-Z]{3}\s*\/?\s*[0-9A-Z]{4}-?[0-9]{2})\s*(?=\n|$)/g)].map(match=>compact(match[1])):[];
+ }))];
+ return {address,recipientTaxes};
 }
 
 export function invoiceIdentityText(text:string,r:InvoiceRegistration){
@@ -49,8 +58,8 @@ export function invoiceIdentityText(text:string,r:InvoiceRegistration){
  const uc=compact(r.unitNumber),accepted=new Set([uc,...(r.auditedUnitNumbers??[]).map(compact)].filter(Boolean)),units=[...t.matchAll(/(?:UNIDADE\s+CONSUMIDORA|NUMERO\s+DA\s+INSTALACAO|CODIGO\s+DA\s+INSTALACAO|INSTALACAO|SEU\s+CODIGO|\bUC\b)\s*(?:N[º°.]?|:)?\s*([0-9][0-9 .-]{4,30}[0-9])/g)].map(m=>compact(m[1]));
  checks.unit=!uc||!units.length?'REVIEW':units.every(n=>accepted.has(n))?'MATCH':'MISMATCH';
  // Preserve street numbers. Never accept the street alone or silently change the address.
- const readingAddress=cpflReadingAddress(text,r);
- checks.address=[r.address,...(r.auditedAddresses??[])].some(a=>invoiceAddressMatches(text,a))||readingAddress?'MATCH':'REVIEW';
+ const readingPanel=cpflReadingPanel(text,r);
+ checks.address=[r.address,...(r.auditedAddresses??[])].some(a=>invoiceAddressMatches(text,a))||readingPanel?'MATCH':'REVIEW';
  const found:string[]=[];for(const m of t.matchAll(/(?:REFERENCIA|REF\s*[:.]?\s*MES\s*\/\s*ANO|MES\s*\/\s*ANO|COMPETENCIA)\b/g)){
   const tail=t.slice(m.index!+m[0].length,m.index!+m[0].length+120);
   const named=/\b(JAN[A-Z]*|FEV[A-Z]*|MAR[A-Z]*|ABR[A-Z]*|MAI[A-Z]*|JUN[A-Z]*|JUL[A-Z]*|AGO[A-Z]*|SET[A-Z]*|OUT[A-Z]*|NOV[A-Z]*|DEZ[A-Z]*)\s*[/.-]?\s*(20\d{2})\b/.exec(tail);
@@ -95,7 +104,11 @@ export function invoiceIdentityText(text:string,r:InvoiceRegistration){
   }
 
  }
- if(readingAddress&&checks.unit==='REVIEW')checks.unit='MATCH';
+ if(sourcePreparationEnabled()&&readingPanel?.recipientTaxes.length){
+  recipientTaxes=[...new Set([...recipientTaxes,...readingPanel.recipientTaxes])];
+  checks.taxId=companyTaxIdentity(tax,recipientTaxes,{unit:false,address:false,period:false}).relation==='EXACT'?'MATCH':'MISMATCH';
+ }
+ if(readingPanel&&checks.unit==='REVIEW')checks.unit='MATCH';
  const taxIdentity=companyTaxIdentity(tax,recipientTaxes,{unit:checks.unit==='MATCH',address:checks.address==='MATCH',period:checks.period==='MATCH'});
  if(taxIdentity.relation==='SAME_ROOT')checks.taxId='MATCH';
  return {state:Object.values(checks).includes('MISMATCH')?'MISMATCH':Object.values(checks).every(s=>s==='MATCH')?'MATCH':'REVIEW',checks,...(taxIdentity.relation==='SAME_ROOT'?{taxIdentity,reservations:[taxIdentity.reason]}:{})} as {state:'MATCH'|'MISMATCH'|'REVIEW';checks:Record<string,string>;taxIdentity?:ReturnType<typeof companyTaxIdentity>;reservations?:string[]};
