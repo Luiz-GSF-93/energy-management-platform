@@ -1,6 +1,6 @@
 import {supplierBillingPeriod} from '../ocr/supplier-billing-period';
 import {SupplierPeriodAttestation} from '../ocr/supplier-unit-identity';
-import {invoiceIdentityText} from '../ocr/invoice-identity-preflight';
+import {cpflReadingAddress,invoiceIdentityText} from '../ocr/invoice-identity-preflight';
 import {supplierDocumentKind,supplierInvoiceProposal} from '../ocr/supplier-invoice-proposal';
 
 export type IntakeUnit={id:string;customer_id:string;consumer_unit_number:string;address:string;aliases?:string[];auditedAddresses?:string[];periodAttestation?:SupplierPeriodAttestation};
@@ -60,7 +60,10 @@ export function automaticOcrIdentityConfidence(raw:any,proof:any,customer:Intake
  if(!proven(proof.taxIdentity?.accepted&&proof.taxIdentity.found?.length===1?proof.taxIdentity.found[0]:customer.document))return false;
  const [year,month]=proof.month.split('-'),fullNames=['JANEIRO','FEVEREIRO','MARCO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
  if(![month+year,names[Number(month)-1]+year,fullNames[Number(month)-1]+year].some(proven))return false;
- if(proof.documentType==='INVOICE_DISTRIBUTOR')return [unit.consumer_unit_number,...(unit.aliases??[])].some(proven)&&proven(unit.address);
+ if(proof.documentType==='INVOICE_DISTRIBUTOR'){
+  const address=cpflReadingAddress(raw.content??'',{customerName:customer.company_name,unitNumber:unit.consumer_unit_number,address:unit.address});
+  return [unit.consumer_unit_number,...(unit.aliases??[])].some(proven)&&(proven(unit.address)||!!address&&proven(address));
+ }
  const proposal=supplierInvoiceProposal(raw.content,proof.month,customer.document,{documentId:'pending-intake',fileHash:proof.fileHash},{unitNumber:unit.consumer_unit_number,address:unit.address,aliases:unit.aliases,auditedAddresses:unit.auditedAddresses,periodAttestation:unit.periodAttestation});
  return !!proposal&&[proposal.quantityMwh,proposal.pricePerMwh,proposal.amount].every(proven);
 }

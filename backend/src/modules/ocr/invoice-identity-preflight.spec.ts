@@ -84,3 +84,30 @@ it('accepts an exact EIRELI/LTDA business core only with all other identity evid
  for(const changed of [content.replace('0001-81','0001-82'),content.replace('246','247'),content.replace('JAN/2026','FEV/2026'),content.replace('PECAS EXEMPLO EIRELI','PECAS OUTRA EIRELI')])expect(invoiceIdentityText(changed,registration).state).not.toBe('MATCH');
  }finally{if(old===undefined)delete process.env.EVA_SOURCE_PREPARATION_V3_ENABLED;else process.env.EVA_SOURCE_PREPARATION_V3_ENABLED=old;}
 });
+
+describe('CPFL service address beside the meter-reading dates',()=>{
+ const r={...registration,customerName:'EMPRESA EXEMPLO LTDA',unitNumber:'232631803528',address:'EST MUN ESTRADA SINTETICA, 41-099 BL B JARDIM',month:'2026-10'};
+ const text=['CPFL Paulista',r.customerName,'EST MUN ESTRADA SINTETICA 4199 KM 1,5','JARDIM',
+  'INSC. EST: 123 / CNPJ: 12.345.678/0001-90','UC 2.326.318.035-28','REF: MES/ANO','OUT/2026',
+  'Número da UC','Leitura atual','Leitura anterior','Nº de dias','EMPRESA EXEMPLO',
+  '2.326.318.035-28','31/10/2026','01/10/2026','31',
+  'EST MUN ESTRADA SINTETICA, 41-099 BL B','Próxima Leitura 30/11/2026'].join('\n');
+ it('uses the numbered service address and the separately printed neighborhood',()=>{
+  expect(invoiceIdentityText(text,r)).toMatchObject({state:'MATCH',checks:{address:'MATCH'}});
+ });
+ it.each([['41-099 BL B','41-098 BL B'],['41-099 BL B','41-099 BL C'],['JARDIM','CENTRO'],
+  ['Próxima Leitura','Outro campo'],['OUT/2026','NOV/2026'],['12.345.678/0001-90','22.345.678/0001-90']])('keeps a changed source in review: %s',(before,after)=>{
+  expect(invoiceIdentityText(text.replace(before,after),r).state).not.toBe('MATCH');
+ });
+ it('handles renamed headers, labels and extra line breaks in the same reading panel',()=>{
+  const variant=text.replace('Número da UC','Código da instalação:').replace('Leitura atual','Leitura atual:').replace('Nº de dias','Dias:').replace('BL B\nPróxima','BL B\n\nData da próxima').replace('31\nEST MUN','31\nEndereço da instalação: EST MUN');
+  expect(invoiceIdentityText(variant,r)).toMatchObject({state:'MATCH',checks:{address:'MATCH'}});
+ });
+ it('recognizes the UC from the confirmed reading panel when the header omits it',()=>{
+  expect(invoiceIdentityText(text.replace('UC 2.326.318.035-28\n',''),r)).toMatchObject({state:'MATCH',checks:{unit:'MATCH'}});
+ });
+ it('requires the meter-reading row to reference the same UC',()=>{
+  const different=text.replace('EMPRESA EXEMPLO\n2.326.318.035-28','EMPRESA EXEMPLO\n2.326.318.035-29');
+  expect(invoiceIdentityText(different,r).state).not.toBe('MATCH');
+ });
+});
