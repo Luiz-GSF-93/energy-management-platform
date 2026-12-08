@@ -103,6 +103,12 @@ export function confirmedSupplierInstallation(c:any,evidence:any){
 export function withSupplierInvoiceContinuation(c:any,invoiceDraft:any){
  const allocation=c.manualOverrides?.supplierInvoiceAllocation;
  if(allocation&&!invoiceDraft?.source?.allocation&&!c.supplierInvoiceProposal?.setVersion){
+  const matchesSavedInvoice=invoiceDraft?.source?.kind==='VERIFIED_INVOICE'
+   &&invoiceDraft.source.documentId===allocation.documentId
+   &&invoiceDraft.source.fileHash===allocation.fileHash;
+  if(matchesSavedInvoice&&invoiceDraft.requirements?.some((r:any)=>r.code==='SUPPLIER_MEASUREMENTS')){
+   return {...c,contractDraft:invoiceDraft};
+  }
   const message=invoiceDraft?.requirements?.find((r:any)=>r.code==='SUPPLIER_INVOICE_REVIEW')?.message??'A confirmação de cobertura foi preservada, mas não foi possível identificar uma NF única verificada nesta competência. Confira o vínculo e a fonte da nota.';
   return {...c,contractDraft:invoiceDraft??null,supplierInvoiceAllocationReview:{code:'SUPPLIER_INVOICE_REVIEW',message,documentId:allocation.documentId,fileHash:allocation.fileHash,financialApproval:false}};
  }
