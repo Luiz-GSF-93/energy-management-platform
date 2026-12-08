@@ -125,6 +125,8 @@ ok((await call('status',{closingId:id(19)})).row.stage==='INPUT');
 await db.exec("UPDATE documents SET file_verified=true WHERE id='invoice2'");
 ok((await call('list',{stage:'INPUT'})).rows.some(r=>r.id===id(19)));
 q=await call('list',{stage:'APPROVAL'},'manager','mgr');ok(q.rows.some(r=>r.id===id(18)&&r.stage==='APPROVAL'));
+await db.query("INSERT INTO eva_closing_publications(id,organization_id,closing_id,customer_id,source_hash) VALUES($1,'org',$2,'customer',$3)",[id(131),id(31),hash]);
+await db.query("INSERT INTO eva_closing_publication_events VALUES('org',$1,1,'PUBLISHED')",[id(131)]);
 await closing(32,id(1),22,false);await db.query("UPDATE eva_assisted_closing_versions SET month='2026-03',report=jsonb_set(report,'{approvalEligible}','false')||jsonb_build_object('missing',jsonb_build_array('New incomplete sources')) WHERE id=$1",[id(32)]);
 ok(!(await call('list',{stage:'ALL'})).rows.some(r=>r.id===id(32)));
 ok((await call('status',{closingId:id(32)})).row.stage==='REVISION');
