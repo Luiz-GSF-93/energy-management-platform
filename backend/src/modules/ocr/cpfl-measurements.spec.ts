@@ -6,6 +6,13 @@ function meter(label='Demanda Ativa - kW'){return {tables:[{cells:['Medidor','Gr
 describe('CPFL measurement history projection',()=>{
  it('anchors explicit billing reference',()=>{expect(cpflReference('AGO/2026')).toBe('2026-08');expect(cpflReference('AGO/26')).toBeNull();});
  it('separates chart axis labels, retaining original evidence',()=>{const r=extract(history(),'2026-08').history[0];expect(r).toMatchObject({reference:'2026-06',decimal:'120.00',days:30,unit:'kWh',period:'PEAK'});expect(r.evidence[0].text).toBe('Consumo');expect(r.evidence[1].confidence).toBeNull();expect(r.issues).not.toContain('HISTORY_VALUE_AMBIGUOUS');});
+ it('accepts an Azure selection marker on the month and preserves its original evidence',()=>{
+  const raw={tables:[{cells:[c(0,0,'Demanda Ponta - [KW]'),c(0,2,'Nº DIAS FAT'),c(0,4,'Demanda Fora de Ponta - [KW]'),c(0,6,'Nº DIAS FAT'),
+    c(1,0,'OUT 26'),c(1,1,'59,00'),c(1,2,'31'),c(1,4,'OUT 26 :unselected:'),c(1,5,'372,00'),c(1,6,'31')]}]};
+  const readings=extract(raw,'2026-10').history;
+  expect(readings.map(r=>[r.reference,r.period,r.decimal])).toEqual([['2026-10','PEAK','59.00'],['2026-10','OFF_PEAK','372.00']]);
+  expect(readings[1].evidence.some(f=>f.text==='OUT 26 :unselected:')).toBe(true);
+ });
  it('does not discard unknown words as chart labels',()=>{const raw=history();raw.tables[0].cells[3].content='Ajuste';expect(extract(raw,'2026-08').history[0].decimal).toBeNull();});
  it('requires an anchor for two digit years',()=>expect(extract(history(),null).history[0].reference).toBeNull());
  it('accepts explicit years without guessing century',()=>expect(extract(history('JUN 2026 120,00'),null).history[0].reference).toBe('2026-06'));

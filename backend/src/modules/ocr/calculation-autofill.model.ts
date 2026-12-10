@@ -65,12 +65,29 @@ export function calculationAutofillPlan(c:any,libraries:any[]){
  const src='Fatura '+c.document.id+' · SHA-256 '+c.document.file_hash;
  for(const key of ['consumptionTotal','consumptionPeak','consumptionOffPeak'])add(key,{consumptionTotal:'Consumo total',consumptionPeak:'Consumo ponta',consumptionOffPeak:'Consumo fora ponta'}[key]!,c.measurements[key]??null,'kWh','BOTH',src);
  const demands=c.technical?.demand??[];
- const byMeter=demands.length===2&&demands.every((x:any)=>typeof x.meter?.decimal==='string');
+ const byMeter=demands.length===2&&demands.every((x:any)=>typeof x.meter?.decimal==='string'&&x.state!=='SCOPE_REVIEW');
+ const peakHistory=demands.find((x:any)=>x.key==='demandPeak'&&x.state==='HISTORY_ONLY')?.history;
+ const offPeakHistory=demands.find((x:any)=>x.key==='demandOffPeak'&&x.state==='HISTORY_ONLY')?.history;
+ const byHistory=peakHistory?.month===c.month&&offPeakHistory?.month===c.month&&
+   peakHistory.days>0&&peakHistory.days===offPeakHistory.days;
+ const historySource=byHistory?src+' · quadro mensal de demanda · '+peakHistory.source+' e '+offPeakHistory.source:'';
+ const historyNote='Valores registrados no quadro da competência, com a precisão impressa. Confira antes de validar.';
  if(u.tariff_modality==='GREEN'){
-  let value=c.measurements.demandSingle??null;
-  if(byMeter&&!value){const scale=(s:string)=>{if(!/^\d+(\.\d{1,6})?$/.test(s))throw Error();const [w,f='']=s.split('.');return BigInt(w)*1000000n+BigInt(f.padEnd(6,'0'));};try{value=scale(demands[0].meter.decimal)>=scale(demands[1].meter.decimal)?demands[0].meter.decimal:demands[1].meter.decimal;}catch{value=null;}}
-  add('demandSingle','Demanda medida',value,'kW','BOTH',c.measurements.demandSingle?c.input?.source_reference??'':byMeter?src+' · quadro de medição':'',demands.some((d:any)=>d.state==='DIFFERENT_REPRESENTATIONS')?'Quadro de medição e histórico possuem precisões diferentes; conferir a fonte indicada.':null);
- }else for(const key of ['demandPeak','demandOffPeak'])add(key,key==='demandPeak'?'Demanda medida ponta':'Demanda medida fora ponta',c.measurements[key]??null,'kW','BOTH',c.input?.source_reference??src);
+  const measured=c.measurements.demandSingle??null;
+  const pair=measured?null:byMeter?demands.map((r:any)=>r.meter.decimal):byHistory?[peakHistory.decimal,offPeakHistory.decimal]:null;
+  let value=measured;
+  if(pair){
+   const scale=(s:string)=>{if(!/^\d+(\.\d{1,6})?$/.test(s))throw Error();const [w,f='']=s.split('.');return BigInt(w)*1000000n+BigInt(f.padEnd(6,'0'));};
+   try{value=scale(pair[0])>=scale(pair[1])?pair[0]:pair[1];}catch{value=null;}
+  }
+  const observation=demands.some((d:any)=>d.state==='DIFFERENT_REPRESENTATIONS')?'Quadro de medição e histórico possuem precisões diferentes; conferir a fonte indicada.':!measured&&!byMeter&&byHistory?historyNote:null;
+  add('demandSingle','Demanda medida',value,'kW','BOTH',measured?c.input?.source_reference??'':byMeter?src+' · quadro de medição':historySource,observation);
+ }else for(const key of ['demandPeak','demandOffPeak']){
+  const measured=c.measurements[key]??null;
+  const historical=u.tariff_modality==='BLUE'&&byHistory?(key==='demandPeak'?peakHistory.decimal:offPeakHistory.decimal):null;
+  add(key,key==='demandPeak'?'Demanda medida ponta':'Demanda medida fora ponta',measured??historical,'kW','BOTH',
+   measured!==null?c.input?.source_reference??src:historySource,measured===null&&historical!==null?historyNote:null);
+ }
  for(const [key,value] of Object.entries(c.measurements))if(key.startsWith('reactive'))add(key,'Reativo · '+key,value,key==='reactiveTotal'?'kVArh':'kWh','BOTH',src);
  for(const r of c.rates)add('ACL:'+r.component+':'+r.band,r.label,r.amount,r.measure,'ACL',r.source,r.state==='CONFLICT'?'Tarifa já cadastrada diverge; registro preservado.':null);
  if(c.cip.ready)add('cip','Iluminação pública',c.cip.amount,'BRL','ACL',src+' · '+c.cip.source);
