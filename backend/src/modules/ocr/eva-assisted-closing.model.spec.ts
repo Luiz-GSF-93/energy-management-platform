@@ -91,3 +91,13 @@ it('prepares documented invoice amounts while preserving the coverage decision f
 
 
 it('continues a source-bound fiscal reservation under the general policy without accepting identity or calculation gaps',()=>{const prior=process.env.EVA_CONTRACT_CLOSING_DRAFTS_ENABLED;try{process.env.EVA_CONTRACT_CLOSING_DRAFTS_ENABLED='true';const e=entry(),hash='a'.repeat(64);e.context.document.file_hash=hash;e.context.originalIdentity={state:'MATCH',fileHash:hash};e.context.contractDraft=e.plan.contractDraft={format:'supplier-invoice-evidence-1',state:'PENDING',requirements:[{code:'SUPPLIER_INVOICE_TAX',message:'Conferir tratamento fiscal da nota.'}],differences:[],source:{kind:'VERIFIED_INVOICE',documentId:'nf',fileHash:'b'.repeat(64),taxEvidence:{kind:'ORIGIN_NON_INCIDENCE_REVIEW'}}};e.comparative={method:'COMPONENT_TAXES_V3',amount:'1000.00',missing:[],observations:[],library:{id:'lib'},lines:[],supplierIcms:{method:'ICMS_INSIDE',additional:true,base:'500.00',icmsAmount:'109.76',amount:'609.76',rate:'18',source:'Alíquota da fatura verificada'},invoiceProof:{documentId:'doc',sourceHash:hash,amount:'200.00'}};const r=report([e]);expect(r.financial.aclBeforeFees).toBe('809.76');expect(r.approvalEligible).toBe(true);expect(r.missing).toEqual([]);expect(r.preparationPolicy.reservations).toEqual(expect.arrayContaining([expect.objectContaining({code:'SUPPLIER_INVOICE_TAX'})]));expect(r.automaticApproval).toBe(false);e.context.contractDraft.source.taxEvidence.kind='UNCONFIRMED';expect(report([e]).proposalFinancial).toBeUndefined();e.context.contractDraft.source.taxEvidence.kind='ORIGIN_NON_INCIDENCE_REVIEW';e.context.originalIdentity.fileHash='c'.repeat(64);expect(report([e]).proposalFinancial).toBeUndefined();e.context.originalIdentity.fileHash=hash;e.comparative.missing=['Tarifa ausente'];expect(report([e]).proposalFinancial).toBeUndefined();e.comparative.missing=[];e.comparative.supplierIcms.method='UNCONFIRMED';expect(report([e]).proposalFinancial).toBeUndefined();}finally{if(prior===undefined)delete process.env.EVA_CONTRACT_CLOSING_DRAFTS_ENABLED;else process.env.EVA_CONTRACT_CLOSING_DRAFTS_ENABLED=prior;}});
+
+it('preserves auditable review observations in the saved closing without adding a blocker',()=>{
+ const e=entry(),note='O ciclo mensal inclui as duas datas impressas.';
+ e.comparative={method:'COMPONENT_TAXES_V3',amount:'1000.00',missing:[],observations:[],reviewNotes:[note,note],library:{id:'lib',version:1,source:'Biblioteca sintética'},lines:[],retained:[]};
+ const result=report([e]);
+ expect(result.approvalEligible).toBe(true);
+ expect(result.missing).toEqual([]);
+ expect(result.units[0].reviewNotes).toEqual([note]);
+ expect(result.observations).toContain('Teste · Observação de conferência: '+note);
+});

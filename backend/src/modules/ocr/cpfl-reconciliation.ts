@@ -12,6 +12,28 @@ export function reconcileCpflOperations(input:CpflOperation[]){
   const diff=terms.reduce((sum,r)=>sum+effectiveCents(r)!,0n)-effectiveCents(expected)!;checks.push({label,state:diff===0n?'MATCH':'DIVERGENT',differenceCents:diff.toString()});};
  const subtotal=unique('SUBTOTAL'),distributor=unique('TOTAL_DISTRIBUIDORA'),adjustments=unique('ADJUSTMENTS_SUBTOTAL'),total=unique('TOTAL_A_PAGAR');
  const index=(r:CpflOperation|null)=>r?rows.indexOf(r):-1;
+ // A statement can omit an intermediate adjustment subtotal. In this
+ // layout only the explicit signed details may bridge the two printed totals.
+ if(!rows.some(r=>r.component==='ADJUSTMENTS_SUBTOTAL')&&subtotal&&distributor&&total&&
+    index(subtotal)<index(distributor)&&index(distributor)<index(total)){
+  const items=rows.slice(0,index(total)).filter(r=>r!==subtotal&&r!==distributor);
+  const supported=(r:CpflOperation)=>{
+   const amount=cents(r);
+   return !!r.source&&!!r.fields.description?.text.trim()&&
+    [r.fields.description,r.fields.amount].every(f=>!f?.issues?.some(i=>i!=='MISSING_CONFIDENCE'))&&
+    !r.issues?.some(i=>['UNVERIFIED_SOURCE','MERGED_OR_DUPLICATE_CELL','UNMAPPED_COLUMN','UNMAPPED_COMPONENT'].includes(i))&&
+    amount!==null&&(r.role==='CHARGE'&&amount>=0n||r.role==='CREDIT'&&amount<=0n);
+  };
+  if(!items.length||index(total)!==rows.length-1||!items.every(supported)||new Set(items.map(r=>r.source)).size!==items.length||
+     [subtotal,distributor,total].some(r=>!r.source||r.role!=='TOTAL'||!r.fields.description?.text.trim()||
+      r.fields.amount?.issues?.some(i=>i!=='MISSING_CONFIDENCE')||r.issues?.some(i=>['MERGED_OR_DUPLICATE_CELL','UNMAPPED_COLUMN'].includes(i)))){
+   return {state:'NOT_VERIFIABLE',checks:[{label:'Rubricas e totais impressos',state:'NOT_VERIFIABLE',differenceCents:null}]};
+  }
+  check('Soma das operações até o subtotal',subtotal,rows.slice(0,index(subtotal)));
+  check('Subtotal e ajustes versus total distribuidora',distributor,[subtotal,...rows.slice(index(subtotal)+1,index(distributor))]);
+  check('Rubricas identificadas versus total a pagar',total,[distributor,...rows.slice(index(distributor)+1,index(total))]);
+  return {interpretation:'SIGNED_DETAIL_WITHOUT_ADJUSTMENT_SUBTOTAL',state:checks.every(c=>c.state==='MATCH')?'MATCH':checks.some(c=>c.state==='DIVERGENT')?'DIVERGENT':'NOT_VERIFIABLE',checks};
+ }
  const ordered=index(subtotal)>=0&&index(distributor)>index(subtotal)&&index(adjustments)>index(distributor)&&index(total)>index(adjustments);
  if(!ordered)return {state:'NOT_VERIFIABLE',checks:[{label:'Sequência de subtotais e total',state:'NOT_VERIFIABLE',differenceCents:null}]};
  check('Soma das operações até o subtotal',subtotal,rows.slice(0,index(subtotal)));

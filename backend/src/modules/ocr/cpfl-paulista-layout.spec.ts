@@ -81,13 +81,16 @@ describe('flag key/value substring evidence',()=>{
  it('rejects changed source text and duplicate flag candidates',()=>{const {raw,field}=fixture();const value=field('Amarela 31 Dias');raw.keyValuePairs.push({key:{content:'Bandeiras Tarifárias'},value},{key:{content:'Bandeiras Tarifárias'},value});expect(extractCpflPaulistaLayout(raw).blocks.filter(b=>b.kind==='FLAGS_GD')).toHaveLength(0);raw.keyValuePairs.pop();raw.content=raw.content.replace('Amarela','Vermelha');expect(extractCpflPaulistaLayout(raw).blocks.filter(b=>b.kind==='FLAGS_GD')).toHaveLength(0);});
 });
 
-it('describes a partial CPFL reading using the original printed page count',()=>{
- const {raw,field}=fixture();
+it('conciles a two-page source against its labelled header total regardless of printed page count',()=>{
+ const {raw,field,table}=fixture();
  raw.pages[0].lines=[field('Páginas'),field('1/5')];
  raw.pages.push({pageNumber:2,lines:[field('Página 4/5')]});
+ raw.keyValuePairs.push({key:field('Total a pagar',.98),value:field('R$ 70,00',.98),confidence:.98});
+ const divider=(description:string,amount:string)=>[description,'','','','',amount,'','','','',''];
+ table([columns,divider('TUSD Enc Cons Ponta','100,00'),divider('Subtotal','100,00'),divider('Total Distribuidora','100,00'),divider('Desc Energia ACL Ponta','30,00-')]);
  const result=extractCpflPaulistaLayout(raw);
- expect(result).toHaveProperty('incompletePageCoverage',{received:2,expected:5});
- expect(result.reconciliation.state).not.toBe('MATCH');
- raw.pages.push({pageNumber:3,lines:[field('Página 3/6')]});
- expect(extractCpflPaulistaLayout(raw)).toHaveProperty('incompletePageCoverage',null);
+ expect(result.reconciliation).toMatchObject({state:'MATCH',interpretation:'SIGNED_DETAIL_WITHOUT_ADJUSTMENT_SUBTOTAL'});
+ expect(result.operations.at(-1)).toMatchObject({component:'TOTAL_A_PAGAR',fields:{amount:{decimal:'70.00'}}});
+ raw.keyValuePairs.push({key:field('Total a pagar',.98),value:field('R$ 71,00',.98),confidence:.98});
+ expect(extractCpflPaulistaLayout(raw).reconciliation.state).not.toBe('MATCH');
 });

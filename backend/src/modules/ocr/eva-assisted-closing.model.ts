@@ -62,6 +62,11 @@ export function assistedClosingReport(org:string,customer:string,month:string,en
   // Share the portal's existing classification. Indicators are a presentation
   // of charges already in the invoice, never another input to financial sums.
   row.wasteIndicators=clientPublishedInsight({financial:{},retained:e.comparative?.retained??[]}).indicators;
+  const reviewNotes=[...new Set(e.comparative?.reviewNotes??[])];
+  if(reviewNotes.length){
+   row.reviewNotes=reviewNotes;
+   for(const note of reviewNotes)add(e.name+' · Observação de conferência: '+note);
+  }
   row.sources.identityState=c?.originalIdentity?.state??null;
   if(c?.invoiceFieldReview){row.sources.invoiceFieldReview=c.invoiceFieldReview;add('Correção de campos da fatura conferida pelo operador: '+c.invoiceFieldReview.reason+'. Original, confiança OCR e histórico preservados.');}
   if(c?.supplierInvoiceAllocationReview)row.sources.supplierInvoiceReview=c.supplierInvoiceAllocationReview;
