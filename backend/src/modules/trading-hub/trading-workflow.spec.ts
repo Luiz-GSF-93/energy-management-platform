@@ -23,6 +23,23 @@ describe('Trading approval identity, replay and file boundaries',()=>{
   await expect(s.act({organizationId:'org_default',userId:'external',role:'consulta'} as any,id,input)).rejects.toThrow('Denied');expect(db.createAuthClient).not.toHaveBeenCalled();
   await expect(s.act({organizationId:'foreign',userId:'a',role:'admin_org'} as any,id,input)).rejects.toThrow();
  });
+ it('filters customer rows and strips incompatible unit prices before returning an approval snapshot',async()=>{
+  const correct={proposalId:id,customerId:'customer-a',unitId:'allowed',proposal:{proposalVersion:3,priceBrlMwh:999,unitOffers:[
+   {unitId:'allowed',periodPrices:[{year:2026,priceBrlMwh:120}]},
+   {unitId:'restricted',periodPrices:[{year:2026,priceBrlMwh:999}]},
+  ]}};
+  const rows=[correct,{...correct,unitId:'restricted'},{...correct,customerId:'customer-b'}];
+  const rpc=jest.fn().mockResolvedValue({data:{organizationId:'org_default',rows}});
+  const query={select:jest.fn().mockReturnThis(),eq:jest.fn().mockReturnThis(),in:jest.fn().mockResolvedValue({data:[]})};
+  const db={createAuthClient:()=>({rpc}),getClient:()=>({from:()=>query})};
+  const service=new TradingWorkflowService(db as any,{} as any);
+  const response=await service.read({organizationId:'org_default',userId:'external',roleId:'role',role:'consulta',
+   portalCustomerScope:{customerId:'customer-a',units:[{id:'allowed'}]}} as any,true);
+  expect(rpc.mock.calls[0][1].p_customer).toBe('customer-a');
+  expect(response.rows).toHaveLength(1);
+  expect(response.rows[0].proposal).toEqual({proposalVersion:3,unitOffers:[correct.proposal.unitOffers[0]]});
+  expect(query.in).toHaveBeenCalledWith('id',[id]);
+ });
  it('never sends the supplier email again when an ambiguous request is replayed',async()=>{
   const spy=jest.spyOn(mail,'sendTradingMail').mockResolvedValue('provider-test');jest.spyOn(mail,'tradingMailConfigured').mockReturnValue(true);
   const rpc=jest.fn().mockResolvedValue({data:{organizationId:'org_default',id,proposalId:id,state:'SUPPLIER_PENDING',replayed:true}}),s=new TradingWorkflowService({createAuthClient:()=>({rpc})} as any,{allowed:jest.fn()} as any);
