@@ -45,3 +45,16 @@ it('uses documented cycle periods end-to-end without repricing reactive amounts 
  const prior=process.env.EVA_DOCUMENTED_SETTLEMENTS_ENABLED;process.env.EVA_DOCUMENTED_SETTLEMENTS_ENABLED='true';
  try{const x=setup();x.c.month='2026-04';x.lib.profile.endDate='2026-04-23';x.layout.fields=[['previousReading','31/03/2026'],['currentReading','30/04/2026'],['billingDays','30']].map(([name,text])=>({name,source:'dates:'+name,value:{text,issues:[]}}));const next=structuredClone(x.lib);next.id='next';next.profile.startDate='2026-04-24';next.profile.endDate='2026-12-31';next.profile.items[0].value='2';next.profile.items[1].value='1';const r=invoiceComparisonV2(x.c,x.p,[x.lib,next]);expect(r.amount).toBe('230.00');expect(r.lines[0].proportional.segments.map((s:any)=>s.days)).toEqual([23,7]);expect(r.taxes![0].amount).toBe('12.00');expect(r.retained.find(i=>i.kind==='REACTIVE').amount).toBe('20.00');}finally{if(prior===undefined)delete process.env.EVA_DOCUMENTED_SETTLEMENTS_ENABLED;else process.env.EVA_DOCUMENTED_SETTLEMENTS_ENABLED=prior;}
 });
+
+it.each([['1853877','acima','créditos, descontos ou estornos'],['-1853877','abaixo','cobranças ou outros ajustes']])('explains the unresolved difference against the payable total: %s',(difference,direction,source)=>{
+ const x=setup();
+ x.layout.reconciliation={state:'DIVERGENT',interpretation:'SIGNED_DETAIL_WITHOUT_ADJUSTMENT_SUBTOTAL',checks:[
+  {label:'Soma das operações até o subtotal',state:'MATCH',differenceCents:'0'},
+  {label:'Subtotal e ajustes versus total distribuidora',state:'MATCH',differenceCents:'0'},
+  {label:'Rubricas identificadas versus total a pagar',state:'DIVERGENT',differenceCents:difference}
+ ]};
+ const r=x.run();
+ expect(r.amount).toBeNull();
+ expect(r.missing.join(' ')).toContain('R$ 18.538,77 '+direction+' do total a pagar');
+ expect(r.missing.join(' ')).toContain(source);
+});
