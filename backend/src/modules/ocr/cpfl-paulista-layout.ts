@@ -55,6 +55,22 @@ const aliases:Record<string,[string,string]>={
  'NUMERO DO MEDIDOR':['meter','Número do medidor']
 };
 const generic:Record<string,[string,string]>={CustomerName:['customer','Razão social'],CustomerTaxId:['customerTaxId','CNPJ do cliente'],ServiceAddress:['serviceAddress','Endereço da unidade'],InvoiceId:['documentReference','Referência reconhecida — pode ser boleto'],InvoiceDate:['issueDate','Data de emissão'],DueDate:['dueDate','Vencimento']};
+function incompleteCpflPageCoverage(raw:any){
+ const pages=list(raw?.pages);
+ const received=new Set(pages.map(p=>p.pageNumber).filter(n=>Number.isInteger(n)&&n>0)).size;
+ if(!received||pages.length>100)return null;
+ const declared=new Set<number>();
+ for(const page of pages){
+  const lines=list(page.lines).map(line=>text(line.content).trim());
+  for(const match of lines.join('\n').matchAll(/(?:^|\n)PÁGINAS?[ \t]*(?:\n[ \t]*)?([1-9]\d?)\s*\/\s*([1-9]\d?)(?=\s|$)/gi)){
+   const pageNumber=Number(match[1]),total=Number(match[2]);
+   if(pageNumber<=total)declared.add(total);
+  }
+ }
+ const [expected]=declared;
+ return declared.size===1&&expected>received?{received,expected}:null;
+}
+
 /** Derived read-only projection of preserved OCR. Never overwrites the historical assessment. */
 function extractCpflOnly(raw:any){
  const fields:NamedField[]=[],operations:CpflOperation[]=[],blocks:Block[]=[],issues:string[]=[];
@@ -72,7 +88,7 @@ function extractCpflOnly(raw:any){
   {label:'Identificação e período',mapped:['customer','customerTaxId','serviceAddress','unit','reference','dueDate','currentReading','previousReading'].filter(k=>fields.some(f=>f.name===k&&f.value.text.trim())).length,expected:8},
   {label:'Dados fiscais',mapped:['invoiceNumber','series','issueDate'].filter(k=>fields.some(f=>f.name===k&&f.value.text.trim())).length,expected:3},
   {label:'Colunas da tabela de operações',mapped:cpflColumns.filter(([k])=>operations.some(r=>r.fields[k]?.text.trim())).length,expected:11}
- ],reconciliation:reconcileCpflOperations(operations),financialReconciliation:'REVIEW_REQUIRED',reviewMessage:'Cobertura de campos não é precisão comprovada. Layout em homologação; não alimenta o cálculo até conferir identidade, fonte, confiança, totais e regras de importação.'});
+ ],reconciliation:reconcileCpflOperations(operations),incompletePageCoverage:issuerMatched&&groupA?incompleteCpflPageCoverage(raw):null,financialReconciliation:'REVIEW_REQUIRED',reviewMessage:'Cobertura de campos não é precisão comprovada. Layout em homologação; não alimenta o cálculo até conferir identidade, fonte, confiança, totais e regras de importação.'});
  if(docs.length!==1){issues.push('INVOICE_COUNT_NOT_ONE');return result();}
  if(!issuerMatched){issues.push('DISTRIBUTOR_NOT_IDENTIFIED');return result();}
  if(!groupA){issues.push('TARIFF_GROUP_NOT_IDENTIFIED_AS_A');return result();}
