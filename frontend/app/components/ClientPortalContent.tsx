@@ -2,6 +2,7 @@
 import TradingApprovals from '@/app/backoffice/trading-hub/TradingApprovals';
 import PortalUnitScope from './PortalUnitScope';
 import PortalUsageChart from './PortalUsageChart';
+import PortalManualHistory from './PortalManualHistory';
 import PortalInvoices from './PortalInvoices';
 import PortalInvoiceEva from './PortalInvoiceEva';
 import PortalNotifications from './PortalNotifications';
@@ -34,6 +35,7 @@ export default function ClientPortalContent({entitlement,invoices=false}:{entitl
 
  {workspace&&allowed('notifications')?<PortalNotifications key={'notices:'+key}/>:null}
  {workspace&&allowed('reports')?<PortalUsageChart/>:null}
+ {workspace&&allowed('reports')?<PortalManualHistory key={'history:'+key}/>:null}
  {allowed('reports')?<div id="financeiro"><PublishedFinancialDashboard key={'financial:'+key} audience="client" organizationId={context.currentOrganization.id} organizationName={context.currentOrganization.name||context.currentOrganization.id}/></div>:null}
  {allowed('energy_prices')?<div id="precos"><EnergyPriceDashboard key={'price:'+key} audience="client" organizationId={context.currentOrganization.id}/></div>:null}
  {allowed('forecasts')?<div id="previsao"><PublishedForecastDashboard key={'forecast:'+key} canAskEva={!!allowed('bot')}/></div>:null}

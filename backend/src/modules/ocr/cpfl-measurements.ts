@@ -45,7 +45,10 @@ export function extractCpflMeasurements(raw:any,anchor:string|null){
     if(!segment.length)continue;
     const dayCells=cells.filter(c=>c.rowIndex===ri&&c.columnIndex===limit);const evidence=segment.map(c=>electricalField(raw,c));const rowIssues:string[]=[];
     const data=segment.filter(c=>!(c.columnIndex===start&&headings.some(h=>h.columnIndex===start&&!str(h.content).trim())&&['/',metric==='CONSUMPTION'?'CONSUMO':'DEMANDA',metric==='CONSUMPTION'?'KWH':'KW'].includes(norm(c.content)||str(c.content).trim())));
-    const joined=data.map(c=>str(c.content).trim()).join(' ');const regex=/\b(?:JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)\s*[/ -]?\s*(?:[0-9]{4}|[0-9]{2})\b/g;
+    // Azure can attach a selection marker to the month cell of a chart. Keep the
+    // original evidence and remove only that annotation from an exact reference.
+    const monthMarker=/^((?:JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)\s*[/ -]?\s*(?:[0-9]{4}|[0-9]{2}))\s+:(?:unselected|selected):$/i;
+    const joined=data.map(c=>str(c.content).trim().replace(monthMarker,'$1')).join(' ');const regex=/\b(?:JAN|FEV|MAR|ABR|MAI|JUN|JUL|AGO|SET|OUT|NOV|DEZ)\s*[/ -]?\s*(?:[0-9]{4}|[0-9]{2})\b/g;
     const tokens=joined.toUpperCase().match(regex)??[];const ambiguous=data.some(c=>(c.rowSpan??1)!==1||c.columnIndex+(c.columnSpan??1)>limit)||tokens.length!==1;
     const reference=!ambiguous?historyReference(tokens[0],anchor):null;
     const value=!ambiguous?decimalFromInvoice(joined.toUpperCase().replace(regex,'').trim()):null;

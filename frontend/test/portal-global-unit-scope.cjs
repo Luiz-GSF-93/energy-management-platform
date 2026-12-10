@@ -19,6 +19,7 @@ const original=Module._load;Module._load=function(name,parent,main){
  if(name.endsWith('.module.css'))return {};
  if(name==='@/app/lib/api/client'||name==='@/app/lib/api')return {apiRequest:api};
  if(name==='@/app/providers')return {useAuth:()=>({hasPermission:()=>true,context:{scope:'organization',user:{id:'reader'},currentOrganization:{id:'org',permissions:[]}}})};
+ if(name==='@/app/providers/UserEnvironmentProvider')return {useUserEnvironment:()=>({account:null})};
  if(name==='next/link')return {__esModule:true,default:({children,...p})=>React.createElement('a',p,children)};
  if(name==='./ui'||name==='@/app/components/ui')return {Button:({children,variant,...p})=>React.createElement('button',p,children),Card:({children,title})=>React.createElement('section',null,title,children),Alert:({children})=>React.createElement('p',{role:'alert'},children)};
  if(name.startsWith('@/'))return original.call(this,path.resolve(__dirname,'..',name.slice(2)),parent,main);

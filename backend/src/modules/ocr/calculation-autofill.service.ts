@@ -179,9 +179,14 @@ export class CalculationAutofillService{
    if((c.c.ready||c.c.proposalReady)&&(c.c.resolution.canPrepare||c.c.proposalReady)){
     // Populate the first monthly draft with the proposed measured demand too. Never edit an existing draft.
     if(!c.c.input){
-     const measurements={...c.c.measurements};const demand=c.plan.fields.find(f=>f.key==='demandSingle');
-     if(demand?.state==='FILLED'&&typeof demand.value==='string')measurements.demandSingle=demand.value;
-     writesStarted=true;const saved=await this.inputs.create({consumerUnitId:scope.unit,month:scope.month,measurements,billedDemand:c.c.billed,sourceReference:'EVA · '+c.documentId+' · '+c.sourceHash,notes:'Preenchimento automático proposto; sem confirmação humana ou validação financeira.',correctionReason:'Proposta inicial a partir da evidência da competência.'},t);
+     const measurements={...c.c.measurements};
+     const demandSources=new Set<string>();
+     for(const key of ['demandSingle','demandPeak','demandOffPeak']){
+      const demand=c.plan.fields.find(f=>f.key===key);
+      if(demand?.state==='FILLED'&&typeof demand.value==='string'){measurements[key]=demand.value;demandSources.add(demand.source);}
+     }
+     const sourceReference=['EVA · '+c.documentId+' · '+c.sourceHash,...demandSources].join(' · ').slice(0,2000);
+     writesStarted=true;const saved=await this.inputs.create({consumerUnitId:scope.unit,month:scope.month,measurements,billedDemand:c.c.billed,sourceReference,notes:'Preenchimento automático proposto; sem confirmação humana ou validação financeira.',correctionReason:'Proposta inicial a partir da evidência da competência.'},t);
      receipts.push({label:'Dados mensais preenchidos em rascunho',state:'SAVED_DRAFT',id:saved.id});
     }
     const current=await this.context(q,t,manual);preflight={...preflight,stage:'BEFORE_DRAFTS',currentBasis:current.available?current.basis:null,currentToken:current.available?current.token:null};if(!current.available||current.basis!==c.basis)throw new ConflictException('Sources changed');

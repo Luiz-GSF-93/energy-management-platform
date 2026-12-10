@@ -29,7 +29,7 @@ const original=Module._load;Module._load=function(name,parent,main){
  if(name==='next/navigation')return {useRouter:()=>router};
  if(name==='next/link'||name==='next/image')return {__esModule:true,default:({children,href,src,priority,...p})=>React.createElement(name==='next/image'?'img':'a',name==='next/image'?{src,...p}:{href,...p},children)};
  if(name==='@/app/providers')return {useAuth:()=>({context,status:'authenticated',logout:()=>{},hasPermission:()=>true})};
- if(name==='@/app/providers/UserEnvironmentProvider')return {useUserEnvironment:()=>({account:{preferences:{theme:'blue'}}})};
+ if(name==='@/app/providers/UserEnvironmentProvider')return {useUserEnvironment:()=>({account:{identity:{name:'Cliente de teste'},preferences:{theme:'blue'}}})};
  if(name==='@/app/lib/api'||name==='@/app/lib/api/client')return {apiRequest:api};
  if(name==='./client'&&parent.filename.endsWith('portal-licenses.ts'))return {apiRequest:api,ApiError:class extends Error{}};
  if(name==='./UserIdentity')return {__esModule:true,default:()=>React.createElement('span',null,'Luiz · Consulta externa'),UserWelcome:()=>React.createElement('p',null,'Olá, Luiz!')};

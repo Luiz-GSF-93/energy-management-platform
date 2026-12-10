@@ -1,2 +1,3 @@
 import ReportWorkspace from '../ReportWorkspace';
-export default function Page(){return <ReportWorkspace kind="OPERATIONAL"/>;}
+import ManualHistory from './ManualHistory';
+export default function Page(){return <><ManualHistory/><ReportWorkspace kind="OPERATIONAL"/></>;}
