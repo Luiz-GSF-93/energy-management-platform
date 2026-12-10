@@ -42,15 +42,15 @@ export function invoiceComparisonV2(c:any,p:any,libraries:any[]):InvoiceComparis
  if('creditSubtotalProof' in layout&&layout.creditSubtotalProof){const proof=layout.creditSubtotalProof;result.observations.push('Subtotal de créditos sem descrição identificado por somas exatas; não adicionado novamente. Fonte: '+proof.source+'; detalhes: '+proof.detailSources.join('; ')+'; subtotal em centavos: '+proof.subtotalCents+'; total final em centavos: '+proof.finalCents+'.'+(proof.billingAdjustmentSources?.length?' Complemento TUSD documentado mantido uma única vez no saldo: '+proof.billingAdjustmentSources.join('; ')+'.':'')+' Texto e confiança originais preservados.');}
  const fail=(message:string)=>{result.missing.push(message);return result;};
  if(periodError)return fail(periodError);
- if(period?.inclusiveMonth)result.observations.push('Ciclo mensal completo da CPFL: extremos incluídos conforme os '+period.days+' dias impressos na fatura.');
+ const note=(message:string)=>{(result.reviewNotes??=[]).push(message);};
+ if(period?.inclusiveMonth)note('Ciclo de '+period.start+' a '+period.end+': foram considerados os '+period.days+' dias impressos, incluindo as duas datas do mês completo.');
+ if(layout.reconciliation.state==='MATCH'&&'interpretation' in layout.reconciliation&&layout.reconciliation.interpretation==='SIGNED_DETAIL_WITHOUT_ADJUSTMENT_SUBTOTAL'){
+  note('O subtotal intermediário de ajustes não foi localizado. As rubricas identificadas conciliam exatamente com o total a pagar impresso.');
+ }
  if(period&&period.segments.length>1)result.observations.push('Tarifa proporcional por dias de vigência: REN1000 art173§2. Consumos totais e impostos da fatura preservados, sem inventar medição diária.');
  for(const excluded of selection.excluded)result.observations.push('Biblioteca '+excluded.id+' v'+excluded.version+' não utilizada: tratamento líquido das tarifas não demonstrado para esta comparação.');
  if(!lib)return fail(contractClosingDraftEnabled()?'Biblioteca ACR compatível não demonstrada para '+c.unit.distributor+' · '+c.unit.tariff_subgroup+' · '+c.unit.tariff_modality+' · '+c.unit.consumption_class+' · '+c.month+'. Confira a classe, a origem líquida e todas as vigências do período faturado; uma mudança de tarifa dentro do período exige evidência por trecho, sem estender uma única tabela ao mês inteiro.':'Biblioteca vigente não encontrada ou enquadramento ambíguo.');
  if(lib.profile.taxTreatment!=='NET')return fail('Confirme em nova versão da biblioteca a origem líquida das tarifas; não somar impostos da fatura a tarifas brutas ou desconhecidas.');
- if(layout.reconciliation.state!=='MATCH'&&'incompletePageCoverage' in layout&&layout.incompletePageCoverage){
-  const {received,expected}=layout.incompletePageCoverage;
-  return fail('Conciliação da fatura: leitura disponível de '+received+' das '+expected+' páginas indicadas no documento. Anexe o PDF completo da distribuidora, com todas as páginas de operações, créditos e total a pagar.');
- }
  const rows=layout.operations.filter(r=>['CHARGE','CREDIT','UNKNOWN'].includes(r.role));
  if(layout.reconciliation.state!=='MATCH'||!rows.length){const unknown=rows.filter(r=>r.role==='UNKNOWN'&&r.fields.description?.text.trim()).map(r=>r.fields.description.text.trim()).slice(0,3);return fail(unknown.length?'Conciliação da fatura: rubrica ainda não reconhecida — '+unknown.join('; ')+'. A biblioteca tarifária vigente foi localizada.':'Conciliação da fatura: subtotais e total ainda não conciliados. '+layout.reconciliation.checks.filter(x=>x.state!=='MATCH').map(x=>x.label+' · '+(x.differenceCents===null?'fonte incompleta':'diferença R$ '+money(BigInt(x.differenceCents)))).join('; ')+'. A biblioteca tarifária vigente foi localizada.');}
  try{

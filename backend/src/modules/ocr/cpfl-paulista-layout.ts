@@ -55,22 +55,6 @@ const aliases:Record<string,[string,string]>={
  'NUMERO DO MEDIDOR':['meter','Número do medidor']
 };
 const generic:Record<string,[string,string]>={CustomerName:['customer','Razão social'],CustomerTaxId:['customerTaxId','CNPJ do cliente'],ServiceAddress:['serviceAddress','Endereço da unidade'],InvoiceId:['documentReference','Referência reconhecida — pode ser boleto'],InvoiceDate:['issueDate','Data de emissão'],DueDate:['dueDate','Vencimento']};
-function incompleteCpflPageCoverage(raw:any){
- const pages=list(raw?.pages);
- const received=new Set(pages.map(p=>p.pageNumber).filter(n=>Number.isInteger(n)&&n>0)).size;
- if(!received||pages.length>100)return null;
- const declared=new Set<number>();
- for(const page of pages){
-  const lines=list(page.lines).map(line=>text(line.content).trim());
-  for(const match of lines.join('\n').matchAll(/(?:^|\n)PÁGINAS?[ \t]*(?:\n[ \t]*)?([1-9]\d?)\s*\/\s*([1-9]\d?)(?=\s|$)/gi)){
-   const pageNumber=Number(match[1]),total=Number(match[2]);
-   if(pageNumber<=total)declared.add(total);
-  }
- }
- const [expected]=declared;
- return declared.size===1&&expected>received?{received,expected}:null;
-}
-
 /** Derived read-only projection of preserved OCR. Never overwrites the historical assessment. */
 function extractCpflOnly(raw:any){
  const fields:NamedField[]=[],operations:CpflOperation[]=[],blocks:Block[]=[],issues:string[]=[];
@@ -88,7 +72,7 @@ function extractCpflOnly(raw:any){
   {label:'Identificação e período',mapped:['customer','customerTaxId','serviceAddress','unit','reference','dueDate','currentReading','previousReading'].filter(k=>fields.some(f=>f.name===k&&f.value.text.trim())).length,expected:8},
   {label:'Dados fiscais',mapped:['invoiceNumber','series','issueDate'].filter(k=>fields.some(f=>f.name===k&&f.value.text.trim())).length,expected:3},
   {label:'Colunas da tabela de operações',mapped:cpflColumns.filter(([k])=>operations.some(r=>r.fields[k]?.text.trim())).length,expected:11}
- ],reconciliation:reconcileCpflOperations(operations),incompletePageCoverage:issuerMatched&&groupA?incompleteCpflPageCoverage(raw):null,financialReconciliation:'REVIEW_REQUIRED',reviewMessage:'Cobertura de campos não é precisão comprovada. Layout em homologação; não alimenta o cálculo até conferir identidade, fonte, confiança, totais e regras de importação.'});
+ ],reconciliation:reconcileCpflOperations(operations),financialReconciliation:'REVIEW_REQUIRED',reviewMessage:'Cobertura de campos não é precisão comprovada. Layout em homologação; não alimenta o cálculo até conferir identidade, fonte, confiança, totais e regras de importação.'});
  if(docs.length!==1){issues.push('INVOICE_COUNT_NOT_ONE');return result();}
  if(!issuerMatched){issues.push('DISTRIBUTOR_NOT_IDENTIFIED');return result();}
  if(!groupA){issues.push('TARIFF_GROUP_NOT_IDENTIFIED_AS_A');return result();}
@@ -215,6 +199,23 @@ function extractCpflOnly(raw:any){
    candidates.push({kind:'FLAGS_GD',label:'Bandeira tarifária — campo impresso',source:'keyValuePairs['+index+'].flagPanel',rows:[{index:0,cells:[{column:0,columnSpan:1,rowSpan:1,value:field}]}]});
   });
   if(candidates.length===1)blocks.push(candidates[0]);
+ }
+ // The amount due can be printed above the operation table rather than as
+ // its last row. Use that labelled source only when it is unique and intact.
+ if(pairs.length<=500&&operations.length&&!operations.some(row=>row.component==='TOTAL_A_PAGAR')){
+  const payable=pairs.flatMap((pair,index)=>{
+   if(norm(pair.key?.content)!=='TOTAL A PAGAR')return [];
+   const description=electricalField(raw,pair.key);
+   const amount=electricalField(raw,{...pair.value,confidence:pair.confidence},true);
+   if([description,amount].some(field=>field.issues.some(issue=>issue!=='MISSING_CONFIDENCE'))||
+      !amount.decimal||!/^\d+(?:\.\d{1,2})?$/.test(amount.decimal))return [];
+   return [{description,amount,source:'keyValuePairs['+index+']'}];
+  });
+  if(payable.length===1){
+   const {description,amount,source}=payable[0];
+   operations.push({source,row:-1,component:'TOTAL_A_PAGAR',period:'UNSPECIFIED',role:'TOTAL',
+    fields:{description,amount},issues:[],arithmetic:{state:'NOT_VERIFIABLE',differenceCents:null}});
+  }
  }
  const totals=operations.filter(r=>r.component==='TOTAL_A_PAGAR'&&r.fields.amount?.decimal);
  if(totals.length===1)for(const r of operations){if(!r.fields.description?.text.trim()&&r.fields.amount?.decimal===totals[0].fields.amount.decimal&&Object.entries(r.fields).every(([k,v])=>k==='amount'||!v.text.trim())){r.component='UNLABELLED_TOTAL_REPEAT';r.role='INFORMATION';r.issues=r.issues.filter(i=>i!=='UNMAPPED_COMPONENT');r.issues.push('REPEATED_TOTAL_NOT_ADDED');}}

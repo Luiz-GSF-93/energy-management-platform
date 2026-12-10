@@ -25,3 +25,27 @@ describe('signed adjustments between subtotal and distributor total',()=>{
  it.each(['UNKNOWN','TOTAL','INFORMATION'])('does not use a %s adjustment as a signed term',role=>{const rows=fixture();rows[2].role=role as any;expect(reconcileCpflOperations(rows).state).not.toBe('MATCH');});
  it('keeps an actual one-cent difference blocked',()=>{const rows=fixture();rows[3].fields.amount.decimal='95.01';expect(reconcileCpflOperations(rows).state).toBe('DIVERGENT');});
 });
+
+describe('provided operations without a separate adjustments subtotal',()=>{
+ const scenario=()=>sample().filter(r=>r.component!=='ADJUSTMENTS_SUBTOTAL').map((r,index)=>({...r,source:'synthetic:'+index}));
+ it('accepts a statement without an intermediate subtotal only when the signed details fully reconcile',()=>{
+  expect(reconcileCpflOperations(scenario())).toMatchObject({state:'MATCH'});
+ });
+ it('reports the unresolved difference without inferring an adjustment',()=>{
+  const rows=scenario();
+  rows.pop();
+  const total={...sample().at(-1)!,source:'header'};
+  total.fields.amount.decimal='71.00';
+  expect(reconcileCpflOperations([...rows,total])).toMatchObject({state:'DIVERGENT',checks:expect.arrayContaining([
+   {label:'Rubricas identificadas versus total a pagar',state:'DIVERGENT',differenceCents:'-100'}
+  ])});
+ });
+ it('blocks ambiguous or unsupported lines',()=>{
+  const rows=scenario();
+  rows[3].source=rows[4].source;
+  expect(reconcileCpflOperations(rows).state).toBe('NOT_VERIFIABLE');
+  rows[3].source='separate';
+  rows[3].fields.amount.decimal='25.00';
+  expect(reconcileCpflOperations(rows).state).toBe('NOT_VERIFIABLE');
+ });
+});
