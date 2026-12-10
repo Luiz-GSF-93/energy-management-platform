@@ -16,3 +16,20 @@ it('retains exact rational precision when editing another field of an existing s
 it('coalesces matching verified key/value and table dates and day counts without losing their sources',()=>{const l=layout();l.fields.push(...l.fields.map(f=>({...f,source:'table:'+f.name})));const p=documentedTariffPeriod([lib('one','2026-01-01','2026-12-31')],unit,'2026-04',l)!;expect(p.days).toBe(30);expect(p.readingSources).toHaveLength(6);expect(proportionalTariff(p,lib('one','2026-01-01','2026-12-31').profile.items[0],'100').amount).toBe('100.00');});
 it.each(['UNVERIFIED_SOURCE','CONFIDENCE_REQUIRES_REVIEW'])('does not waive the proof of a corroborating source with %s',issue=>{const l:any=layout();l.fields.push({...l.fields[0],source:'unverified table',value:{...l.fields[0].value,issues:[issue]}});expect(()=>documentedTariffPeriod([lib('one','2026-01-01','2026-12-31')],unit,'2026-04',l)).toThrow('fonte íntegra');});
 it('rejects different printed day counts even when both dates agree',()=>{const l=layout();l.fields.push({name:'billingDays',source:'another table',value:{text:'31',issues:[]}});expect(()=>documentedTariffPeriod([],unit,'2026-04',l)).toThrow('Dias impressos');});
+
+describe('Documented full-month CPFL ACL cycle',()=>{
+ const billed={...layout('01/10/2026','31/10/2026','31'),layoutId:'cpfl-paulista-a'};
+ const acl={...unit,free_market:true};
+ const tariffs=[lib('first','2026-10-01','2026-10-01'),lib('rest','2026-10-02','2026-10-31','2')];
+ it('includes the printed first day even when the corrected invoice was issued later',()=>{
+  const issued={...billed,fields:[...billed.fields,{name:'issueDate',source:'invoice:issue',value:{text:'02/12/2026',issues:[]}}]};
+  expect(documentedTariffPeriod(tariffs,acl,'2026-10',issued)).toMatchObject({start:'2026-10-01',end:'2026-10-31',days:31,inclusiveMonth:true,segments:[{days:1},{days:30}]});
+ });
+ it.each(['non-ACL','other layout','partial month','wrong printed count'])('rejects an unexplained inclusive count for %s',kind=>{
+  const source=structuredClone(billed);
+  if(kind==='other layout')source.layoutId='other';
+  if(kind==='partial month'){source.fields[0].value.text='02/10/2026';source.fields[2].value.text='30';}
+  if(kind==='wrong printed count')source.fields[2].value.text='32';
+  expect(()=>documentedTariffPeriod(tariffs,kind==='non-ACL'?unit:acl,'2026-10',source)).toThrow('Dias impressos');
+ });
+});

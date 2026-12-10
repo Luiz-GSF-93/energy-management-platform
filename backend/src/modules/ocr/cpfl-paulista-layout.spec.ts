@@ -80,3 +80,14 @@ describe('flag key/value substring evidence',()=>{
  it.each(['Amarela 31 Dias','13.200\nAmarela 31 Dias','Verde\n31 Dias'])('recognizes the original, verified flag substring: %s',content=>{const {raw,field}=fixture();raw.keyValuePairs.push({key:{content:'Bandeiras Tarifárias'},value:field(content)});const blocks=extractCpflPaulistaLayout(raw).blocks.filter(b=>b.kind==='FLAGS_GD');expect(blocks).toHaveLength(1);expect(blocks[0].rows[0].cells[0].value.text).toMatch(/(?:Amarela|Verde)/);});
  it('rejects changed source text and duplicate flag candidates',()=>{const {raw,field}=fixture();const value=field('Amarela 31 Dias');raw.keyValuePairs.push({key:{content:'Bandeiras Tarifárias'},value},{key:{content:'Bandeiras Tarifárias'},value});expect(extractCpflPaulistaLayout(raw).blocks.filter(b=>b.kind==='FLAGS_GD')).toHaveLength(0);raw.keyValuePairs.pop();raw.content=raw.content.replace('Amarela','Vermelha');expect(extractCpflPaulistaLayout(raw).blocks.filter(b=>b.kind==='FLAGS_GD')).toHaveLength(0);});
 });
+
+it('describes a partial CPFL reading using the original printed page count',()=>{
+ const {raw,field}=fixture();
+ raw.pages[0].lines=[field('Páginas'),field('1/5')];
+ raw.pages.push({pageNumber:2,lines:[field('Página 4/5')]});
+ const result=extractCpflPaulistaLayout(raw);
+ expect(result).toHaveProperty('incompletePageCoverage',{received:2,expected:5});
+ expect(result.reconciliation.state).not.toBe('MATCH');
+ raw.pages.push({pageNumber:3,lines:[field('Página 3/6')]});
+ expect(extractCpflPaulistaLayout(raw)).toHaveProperty('incompletePageCoverage',null);
+});
