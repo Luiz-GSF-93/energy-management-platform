@@ -22,6 +22,8 @@ const fixture={serverNow:'2026-11-16T12:00:00Z',expiresAt:'2026-11-18T12:00:00Z'
  const count=(selector)=>document.querySelectorAll(selector).length;
  const render=async(n)=>act(async()=>root.render(React.createElement(Dashboard,{data:{...fixture,proposals:proposals.slice(0,n)}})));
  await render(6);assert.equal(count('[data-proposal-bar]'),6);assert.equal(count('[data-quote-point]'),0);
+ const bars=Array.from(document.querySelectorAll('[data-proposal-bar]')).map(bar=>bar.getAttribute('fill'));
+ assert.equal(bars[0],bars[3]);assert.equal(new Set(bars).size,3);
  await render(7);assert.equal(count('[data-proposal-bar]'),0);assert.equal(count('[data-quote-point]'),7);
  await render(65);assert.equal(count('[data-quote-point]'),65);assert.equal(count('[data-quote-row]'),15);
  assert.match(document.querySelector('[aria-label="Indicadores das cotações"]').textContent,/64,00.*64%.*1 min/);
@@ -37,6 +39,10 @@ const fixture={serverNow:'2026-11-16T12:00:00Z',expiresAt:'2026-11-18T12:00:00Z'
  await act(async()=>button('Restaurar zoom').click());assert.equal(count('[data-quote-point]'),65);
  await act(async()=>[...document.querySelectorAll('[aria-label="Legenda e seleção de fornecedores"] button')][0].click());
  assert.equal(count('[data-quote-point]'),22);
+ await act(async()=>button('Limpar seleção e filtros').click());
+ const coincident=proposals.slice(0,7).map(p=>({...p,receivedAt:proposals[0].receivedAt,priceBrlMwh:proposals[0].priceBrlMwh}));
+ await act(async()=>root.render(React.createElement(Dashboard,{data:{...fixture,proposals:coincident}})));
+ assert.equal(new Set(Array.from(document.querySelectorAll('[data-quote-point]')).map(mark=>mark.getAttribute('transform'))).size,7);
  await act(async()=>root.render(React.createElement(Dashboard,{data:{...fixture,serverNow:'2026-11-19T00:00:00Z'},onExpired:()=>{expired++;}})));
  assert(document.body.textContent.includes('Rodada encerrada'));assert(!document.body.textContent.includes('Fornecedor A'));assert.equal(document.querySelectorAll('svg').length,0);assert(expired>=1);assert(!calls.some(c=>c.options.method==='POST'));
  console.log('PASS client dashboard: server-relative countdown, read-only controls, graphs, nominal-score explanation and expired data removal.');

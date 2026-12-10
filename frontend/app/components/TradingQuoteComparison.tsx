@@ -52,6 +52,26 @@ export default function TradingQuoteComparison({points,axis='received',now,metri
  const onPage=ordered.slice(shownPage*pageSize,(shownPage+1)*pageSize);
  const current=selected.find(p=>p.id===(hover||active));
  const chartLabel=axis==='supply'?'Início do fornecimento':'Recebimento';
+ const coincident=new Map<string,QuotePoint[]>();
+ const offsets=new Map<string,{dx:number;dy:number}>();
+ for(const p of rendered){
+   const key=position(p)+'|'+p.price;
+   const group=coincident.get(key)??[];
+   group.push(p);coincident.set(key,group);
+ }
+ for(const group of Array.from(coincident.values())){
+   if(group.length<2)continue;
+   group.sort((a,b)=>a.id.localeCompare(b.id));
+   let first=0,ring=1;
+   while(first<group.length){
+     const count=Math.min(ring*7,group.length-first),radius=14*ring;
+     for(let slot=0;slot<count;slot++){
+       const angle=2*Math.PI*slot/count-Math.PI/2;
+       offsets.set(group[first+slot].id,{dx:radius*Math.cos(angle),dy:radius*Math.sin(angle)});
+     }
+     first+=count;ring++;
+   }
+ }
  function select(id:string){
    const index=ordered.findIndex(p=>p.id===id);
    if(index>=0){setActive(id);setPage(Math.floor(index/pageSize));}
@@ -68,7 +88,7 @@ export default function TradingQuoteComparison({points,axis='received',now,metri
  }
  return <Card title="Dispersão e comparação de cotações">
    {metrics?<TradingQuoteMetrics points={selected} now={now}/>:null}
-   <p>As cores identificam os fornecedores. Os símbolos e o filtro distinguem os tipos de energia. A variação nominal usa o menor preço como base.</p>
+   <p>As cores identificam os fornecedores e os símbolos distinguem os tipos de energia. Marcadores com data e preço iguais são separados ao redor da posição original. A variação nominal usa o menor preço como base.</p>
    <div style={{display:'flex',flexWrap:'wrap',gap:12,alignItems:'end'}}>
      <label>Buscar cotações<input className="ds-input" type="search" value={search} onChange={e=>{setSearch(e.target.value);setPage(0);setZoom(null);}}/></label>
      <label>Fornecedor<select className="ds-input" value={supplier} onChange={e=>{setSupplier(e.target.value);setPage(0);setZoom(null);}}>
@@ -88,14 +108,16 @@ export default function TradingQuoteComparison({points,axis='received',now,metri
          <text x={x(v)} y={bounds.bottom+22} textAnchor="middle" fill="currentColor" fontSize="10">{axis==='supply'?month.format(v):date.format(v)}</text>
        </g>;})}
        {rendered.map(p=>{
-         const px=x(position(p)),py=y(p.price),color=palette.get(p.supplierKey),selectedPoint=p.id===active;
+         const px=x(position(p)),py=y(p.price),color=palette.get(p.supplierKey),selectedPoint=p.id===active,offset=offsets.get(p.id);
          const label=`${p.supplier} · ${p.title} · ${condition(p.energy)} · ${brl.format(p.price)}/MWh`;
+         const dx=offset?.dx??0,dy=offset?.dy??0;
          return <g key={p.id} data-quote-point={p.id} role="button" aria-label={label} aria-pressed={selectedPoint}
-           aria-describedby={current?.id===p.id?tooltipId:undefined} tabIndex={0} transform={`translate(${px} ${py})`}
+           aria-describedby={current?.id===p.id?tooltipId:undefined} tabIndex={0} transform={`translate(${px+dx} ${py+dy})`}
            style={{cursor:'pointer'}} onMouseEnter={()=>setHover(p.id)} onMouseLeave={()=>setHover('')}
            onFocus={()=>setHover(p.id)} onBlur={()=>setHover('')} onClick={()=>select(p.id)}
            onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(p.id);}}}>
-           <circle r={10} fill="transparent"/>
+           {offset?<line x1={-dx} y1={-dy} x2={0} y2={0} stroke="currentColor" opacity=".3" pointerEvents="none"/>:null}
+           <circle r={6} fill="transparent"/>
            {selectedPoint?<circle r={9} fill="none" stroke="currentColor" strokeWidth="2"/>:null}
            {p.energy==='INCENTIVIZED_50'?<rect x={-4} y={-4} width={8} height={8} fill={color}/>:p.energy==='INCENTIVIZED_100'?<path d="M 0 -6 L 6 5 L -6 5 Z" fill={color}/>:<circle r={5} fill={color}/>}
            <title>{label}</title>
