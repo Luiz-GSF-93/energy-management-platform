@@ -42,7 +42,33 @@ export class TradingWorkflowService{
  async rpc(name:string,args:any){const r=await this.client().rpc(name,args);if(r.error){if(r.error.code==='42501')throw new ForbiddenException('Acesso, licença, destinatário ou etapa indisponível.');if(['40001','23505','P3151'].includes(r.error.code))throw new ConflictException('A proposta ou a solicitação mudou. Atualize o acompanhamento antes de repetir.');if(['22023','23514','22P02'].includes(r.error.code))throw new BadRequestException('Confira a ação, o prazo, o responsável e as evidências desta etapa.');throw new ServiceUnavailableException('Resultado não confirmado. Consulte o acompanhamento antes de repetir.');}return r.data;}
  private async allowed(t:TenantContext,portal=false,write=false){if(t.organizationId!=='org_default')throw new ForbiddenException('Fluxo ainda não habilitado nesta organização.');if(portal){if(t.role!=='consulta'||t.accessMode)throw new ForbiddenException('Acesso exclusivo ao responsável do cliente.');}else await this.hub.allowed(t,write);}
  async read(t:TenantContext,portal=false,page=0,proposal?:string){if(t.organizationId!=='org_default')return{enabled:false,organizationId:t.organizationId,rows:[]};await this.allowed(t,portal);if(!Number.isInteger(page)||page<0||page>1000)throw new BadRequestException('Página inválida.');if(proposal)uuid(proposal);
-  const result=await this.rpc('trading_workflow_read',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_portal:portal,p_customer:t.portalCustomerScope?.customerId??null,p_page:page,p_proposal:proposal??null});
+  const scope=t.portalCustomerScope;
+  let customerId=portal?scope?.customerId:null;
+  if(portal&&!customerId){
+   const binding=await this.rpc('client_portal_entitlement',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_module:'trading'});
+   if(binding?.enabled!==true||binding.organizationId!==t.organizationId||!binding.customerId)throw new ForbiddenException('Empresa do Portal indisponível.');
+   customerId=binding.customerId;
+  }
+  const result=await this.rpc('trading_workflow_read',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_portal:portal,p_customer:customerId??null,p_page:page,p_proposal:proposal??null});
+  if(portal){
+   const allowedUnits=scope?new Set(scope.units.map(u=>u.id)):null;
+   result.rows=(result.rows??[]).filter((row:any)=>row.customerId===customerId&&typeof row.unitId==='string'&&
+    (!allowedUnits||allowedUnits.has(row.unitId))).map((row:any)=>{
+     if(row.proposal?.proposalVersion!==3)return row;
+     const {priceBrlMwh,unitOffers,...proposal}=row.proposal;
+     // The compatibility price describes the first unit of the matrix. Only send priced entries for authorized units.
+     return {...row,proposal:{...proposal,unitOffers:(Array.isArray(unitOffers)?unitOffers:[]).filter((unit:any)=>
+       typeof unit.unitId==='string'&&(allowedUnits?allowedUnits.has(unit.unitId):unit.unitId===row.unitId))}};
+    });
+  }
+  if(portal&&result.rows?.length){
+   const ids=result.rows.map((row:any)=>row.proposalId);
+   const receipt=await this.db.getClient().from('trading_records').select('id,created_at').eq('organization_id',t.organizationId).eq('kind','proposal').in('id',ids);
+   if(!receipt.error){
+    const dates=new Map((receipt.data??[]).map((row:{id:string;created_at:string})=>[row.id,row.created_at]));
+    result.rows=result.rows.map((row:any)=>({...row,receivedAt:dates.get(row.proposalId)??null}));
+   }
+  }
   if(!portal)result.communication={enabled:tradingApprovalDeliveryEnabled(),budgetConfigured:!!portalDeliveryBudget(),emailConfigured:tradingMailConfigured()};return result;}
  async tasks(t:TenantContext,portal=false){if(t.organizationId!=='org_default')return{organizationId:t.organizationId,count:0};await this.allowed(t,portal);return this.rpc('trading_workflow_tasks',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_portal:portal,p_customer:t.portalCustomerScope?.customerId??null});}
  async act(t:TenantContext,id:string,input:unknown,portal=false){await this.allowed(t,portal,true);uuid(id);const b=workflowBody(input,portal);let token:string|undefined;

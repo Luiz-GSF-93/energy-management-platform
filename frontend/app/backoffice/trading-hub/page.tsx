@@ -23,6 +23,7 @@ import {useAuth} from '@/app/providers';
 import styles from './trading.module.css';
 import OperationChoice from '@/app/components/OperationChoice';
 import TradingAnalysis from './TradingAnalysis';
+import {TRADING_QUOTE_REFRESH_MS} from '@/app/lib/trading-quote-comparison';
 import TradingClientMonitor from './TradingClientMonitor';
 import TradingApprovals from './TradingApprovals';
 import TradingConversations from './TradingConversations';
@@ -81,6 +82,21 @@ function Hub(){
  useEffect(()=>{setState(null);setInvitations([]);setError('');let stop=false;apiRequest<State>('/api/v1/trading-hub').then(v=>{if(!stop)setState(v);}).catch(e=>{if(!stop)setError(e.message);});apiRequest<any[]>('/api/v1/trading-hub/invitations').then(i=>{if(!stop)setInvitations(i);}).catch(()=>{if(!stop)setError('Não foi possível consultar os convites. Atualize o Trading Hub para tentar novamente.');});return()=>{stop=true;};},[org,accessKey]);
 
 
+ useEffect(()=>{
+  if(!org||tab!=='dashboard'||busy)return;
+  const abort=new AbortController();let pending=false;
+  const refresh=async()=>{
+   if(pending||document.visibilityState!=='visible')return;
+   pending=true;
+   try{const next=await apiRequest<State>('/api/v1/trading-hub',{signal:abort.signal,cache:'no-store'});if(!abort.signal.aborted)setState(next);}
+   catch(e){if(!abort.signal.aborted&&[401,403].includes((e as {status?:number})?.status??0))setState(null);}
+   finally{pending=false;}
+  };
+  const timer=setInterval(()=>void refresh(),TRADING_QUOTE_REFRESH_MS);
+  const visible=()=>{if(document.visibilityState==='visible')void refresh();};
+  document.addEventListener('visibilitychange',visible);
+  return()=>{abort.abort();clearInterval(timer);document.removeEventListener('visibilitychange',visible);};
+ },[org,accessKey,tab,busy]);
  useEffect(()=>{if(contractFor&&!contractDialog.current?.open)contractDialog.current?.showModal();},[contractFor]);
  useEffect(()=>{if(inviteFor&&!inviteDialog.current?.open)inviteDialog.current?.showModal();},[inviteFor]);
 

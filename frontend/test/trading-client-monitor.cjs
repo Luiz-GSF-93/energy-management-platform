@@ -16,6 +16,27 @@ const fixture={serverNow:'2026-11-16T12:00:00Z',expiresAt:'2026-11-18T12:00:00Z'
  await act(async()=>root.render(React.createElement(Dashboard,{data:fixture,onExpired:()=>{expired++;}})));
  assert(document.querySelector('[role="timer"]'));assert.match(document.querySelector('[role="timer"]').textContent,/1d 23:59:5|2d 00:00:00/);assert(document.body.textContent.includes('Convites disparados'));assert(document.body.textContent.includes('EVA · resumo da negociação'));assert(document.querySelectorAll('svg').length===2);assert(document.body.textContent.includes('Fornecedor A'));assert.equal(document.querySelectorAll('form,button,input').length,0);assert.equal(expired,0);assert(document.body.textContent.includes('Top 5'));assert(document.body.textContent.includes('Dispensa de garantia declarada'));assert.equal(document.querySelectorAll('[data-proposal-bar]').length,1);assert.equal(document.querySelector('[data-proposal-bar]').closest('svg').style.minWidth,'0');assert(document.body.textContent.includes('100/100'));
  await act(async()=>document.querySelector('[data-proposal-bar]').dispatchEvent(new MouseEvent('mouseover',{bubbles:true})));assert(document.body.textContent.includes('210,00'));assert([...document.querySelectorAll('[role="status"]')].every(el=>el.style.background==='transparent'));
+ const proposals=Array.from({length:65},(_,i)=>({...fixture.proposals[0],id:'p'+i,supplier:'Fornecedor '+(i%3),
+  priceBrlMwh:100+i,receivedAt:new Date(Date.parse(fixture.serverNow)-(65-i)*60_000).toISOString(),
+  terms:{...fixture.proposals[0].terms,energyType:i%2?'CONVENTIONAL':'INCENTIVIZED_50'}}));
+ const count=(selector)=>document.querySelectorAll(selector).length;
+ const render=async(n)=>act(async()=>root.render(React.createElement(Dashboard,{data:{...fixture,proposals:proposals.slice(0,n)}})));
+ await render(6);assert.equal(count('[data-proposal-bar]'),6);assert.equal(count('[data-quote-point]'),0);
+ await render(7);assert.equal(count('[data-proposal-bar]'),0);assert.equal(count('[data-quote-point]'),7);
+ await render(65);assert.equal(count('[data-quote-point]'),65);assert.equal(count('[data-quote-row]'),15);
+ assert.match(document.querySelector('[aria-label="Indicadores das cotações"]').textContent,/64,00.*64%.*1 min/);
+ const first=document.querySelector('[data-quote-point="p0"]');
+ await act(async()=>first.dispatchEvent(new MouseEvent('mouseover',{bubbles:true})));
+ assert.match(document.querySelector('[role="tooltip"]').textContent,/Fornecedor 0/);
+ await act(async()=>first.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+ assert.equal(document.querySelector('[data-quote-row="p0"]').dataset.selected,'true');
+ const colors=[...document.querySelectorAll('[data-quote-point]')].slice(0,3).map(mark=>[...mark.children].find(node=>node.getAttribute('fill')?.startsWith('hsl(')).getAttribute('fill'));
+ assert.equal(new Set(colors).size,3);
+ const button=(label)=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===label);
+ await act(async()=>button('Ampliar período').click());assert(count('[data-quote-point]')<65);
+ await act(async()=>button('Restaurar zoom').click());assert.equal(count('[data-quote-point]'),65);
+ await act(async()=>[...document.querySelectorAll('[aria-label="Legenda e seleção de fornecedores"] button')][0].click());
+ assert.equal(count('[data-quote-point]'),22);
  await act(async()=>root.render(React.createElement(Dashboard,{data:{...fixture,serverNow:'2026-11-19T00:00:00Z'},onExpired:()=>{expired++;}})));
  assert(document.body.textContent.includes('Rodada encerrada'));assert(!document.body.textContent.includes('Fornecedor A'));assert.equal(document.querySelectorAll('svg').length,0);assert(expired>=1);assert(!calls.some(c=>c.options.method==='POST'));
  console.log('PASS client dashboard: server-relative countdown, read-only controls, graphs, nominal-score explanation and expired data removal.');
