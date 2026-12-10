@@ -34,4 +34,12 @@ describe('Published portal presentation passes both access boundaries',()=>{
  it('continues to reject backoffice records for the externally bound account',()=>{
   for(const path of ['/api/v1/documents','/api/v1/customers','/api/v1/consumer-units','/api/v1/financial-settlements'])expect(restrictClientPortalRequest(member,role,path,'GET')).toBe(true);
  });
+ it('allows only the published manual history read with Reports',()=>{
+  const full='/api/v1/portal/manual-history';
+  expect(portalRouteModule(full,'GET')).toBe('reports');
+  expect(restrictClientPortalRequest(member,role,full,'GET')).toBe(false);
+  expect(restrictClientPortalRequest(member,role,full,'POST')).toBe(true);
+  expect(restrictClientPortalRequest(member,role,full+'/queue','GET')).toBe(true);
+  expect(restrictClientPortalRequest(member,role,'/api/v1/manual-history','GET')).toBe(true);
+ });
 });

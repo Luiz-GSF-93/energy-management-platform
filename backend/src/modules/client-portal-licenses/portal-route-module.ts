@@ -17,7 +17,7 @@ export function portalRouteModule(path:string,method:string):PortalModule|null {
  if(method==='GET'&&['/portal/workspace/service-context','/portal/workspace/requests','/portal/workspace/notifications'].includes(route)||method==='POST'&&(route==='/portal/workspace/requests'||new RegExp('^/portal/workspace/notifications/'+uuid+'/read$').test(route)))return 'notifications';
  if(method==='GET'&&route==='/portal/financial')return 'reports';
  if(method==='POST'&&route==='/portal/financial-details/corrections')return 'reports';
- if(method==='GET'&&route==='/portal/financial-details')return 'reports';
+ if(method==='GET'&&['/portal/financial-details','/portal/manual-history'].includes(route))return 'reports';
  if(method==='GET'&&route==='/portal/energy-forecasts')return 'forecasts';
  if(method==='GET'&&route==='/portal/energy-prices')return 'energy_prices';
  if(method==='GET'&&route==='/portal/acl-admissions')return 'acl';
