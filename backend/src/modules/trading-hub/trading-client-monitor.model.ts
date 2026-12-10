@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {proposalIsLive} from './trading-supply';
 /** A deliberately small public projection: never return source records, contacts or files. */
 export function guaranteeSummary(value:unknown){
@@ -16,7 +17,7 @@ export function clientMonitorSnapshot(raw:any){
  const lowest=eligible.length?Number(eligible[0].data.priceBrlMwh):null;
  const rows=proposals.map((p:any)=>{
   const price=Number(p.data.priceBrlMwh),canCompare=comparable(p),rank=canCompare?eligible.findIndex((v:any)=>Number(v.data.priceBrlMwh)===price)+1:null;
-  return {id:p.id,supplier:raw.suppliers?.find((s:any)=>s.id===p.data.supplierId)?.data?.tradeName??'Fornecedor',priceBrlMwh:price,rank,
+  return {id:p.id,supplierKey:createHash('sha256').update(String(raw.customer)+'|'+String(p.data.supplierId)).digest('hex').slice(0,16),supplier:raw.suppliers?.find((s:any)=>s.id===p.data.supplierId)?.data?.tradeName??'Fornecedor',priceBrlMwh:price,rank,
    score:canCompare&&lowest!==null?Math.round(100*lowest/price):null,validUntil:p.data.validUntil,receivedAt:p.created_at,status:p.status,
    terms:Object.fromEntries(terms.map(k=>[k,p.data[k]??null])),conditions:p.data.conditions??null,guarantee:guaranteeSummary(p.data.guarantees),
    explanation:canCompare?'Condições declaradas coincidem com a rodada. Ordem por preço nominal.':'Condições incompletas ou diferentes: sem ranking ou score comparável.'};
