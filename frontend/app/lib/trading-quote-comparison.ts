@@ -40,13 +40,13 @@ export function quoteSummary(points:QuotePoint[]) {
 }
 
 export function quoteColors(keys:string[]) {
-  const used=new Set<number>();
-  return new Map(Array.from(new Set(keys)).sort().map(key=>{
-    let hash=2166136261;
-    for(const char of key)hash=Math.imul(hash^char.charCodeAt(0),16777619);
-    let hue=(hash>>>0)%360,step=0;
-    while(used.has(hue)&&step++<360)hue=(hue+137)%360;
-    used.add(hue);
-    return [key,`hsl(${hue} 74% 49%)`];
+  // Use separated color families first so two suppliers cannot end up with neighboring hues.
+  const hues=[213,32,151,278,186,53,328,113,2,245,79,169];
+  return new Map(Array.from(new Set(keys)).sort().map((key,index)=>{
+    const series=Math.floor(index/hues.length);
+    const hue=(hues[index%hues.length]+series*11)%360;
+    const saturation=series%2===0?88:67;
+    const lightness=series===0?53:[41,64,48,58][(series-1)%4];
+    return [key,`hsl(${hue} ${saturation}% ${lightness}%)`];
   }));
 }
