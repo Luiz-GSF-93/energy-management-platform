@@ -13,7 +13,7 @@ processors:
     error_mode: propagate
     metrics:
       metric:
-        - 'not IsMatch(name, "^energyos_(runtime_(rss_bytes|heap_used_bytes|cpu_percent|uptime_seconds|sample_timestamp_seconds)|event_loop_(p95|p99|max)_milliseconds|poller_(active|backing_off|limit)|eva_stage_(duration_seconds|completed_total|failed_total))$")'
+        - 'not IsMatch(name, "^energyos_((database|auth)_readiness|runtime_(rss_bytes|heap_used_bytes|cpu_percent|uptime_seconds|sample_timestamp_seconds)|event_loop_(p95|p99|max)_milliseconds|poller_(active|backing_off|limit)|eva_stage_(duration_seconds|completed_total|failed_total))$")'
       datapoint:
         - 'attributes["stage"] != nil and not IsMatch(attributes["stage"], "^(ORIGINAL_DOWNLOAD|OCR_SUBMIT|OCR_POLL|PDF_TEXT|XML_PARSE|IDENTITY_CHECK|ARCHIVE_COPY|SOURCE_CHECK|PREPARED_CHECKPOINT|DRAFT_PREPARATION|FIELD_DRAFT|CLOSING_PREPARATION|CCEE_HISTORY_READ|EXPLANATION_INSPECT|AI_INTERPRETATION|MANUAL_PREPARATION)$")'
   transform/privacy:

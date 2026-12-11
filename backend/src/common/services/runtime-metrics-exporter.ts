@@ -4,7 +4,8 @@ import {EVA_STAGES,EVA_DURATION_BOUNDS_SECONDS,snapshotEvaStageTotals} from './e
 
 type Sample={role:string;rssBytes:number;heapUsedBytes:number;cpuPercent:number|null;uptimeSeconds:number|null;
  eventLoop:{p95Ms:number|null;p99Ms:number|null;maxMs:number|null};
- polling:{activeTasks:number;backingOff:number;concurrencyLimit:number}};
+ polling:{activeTasks:number;backingOff:number;concurrencyLimit:number};
+ readiness?:{database:boolean;auth:boolean}};
 const valid=(value:unknown):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
 
 /** Explicit, private-only endpoint. No credentials, query, redirects, proxy or arbitrary host. */
@@ -26,6 +27,11 @@ export function encodeRuntimeMetrics(sample:Sample,instance:string,totals=snapsh
  };
  gauge('energyos_runtime_sample_timestamp_seconds',Date.now()/1000,'s');
  if(!['API','EVA_WORKER','COMBINED'].includes(sample.role))throw Error('INVALID_METRICS_ROLE');
+ if(sample.role!=='EVA_WORKER'){
+  const status=(value:unknown)=>value===true?1:value===false?0:2;
+  gauge('energyos_database_readiness',status(sample.readiness?.database),'1');
+  gauge('energyos_auth_readiness',status(sample.readiness?.auth),'1');
+ }
  gauge('energyos_runtime_rss_bytes',sample.rssBytes,'By');gauge('energyos_runtime_heap_used_bytes',sample.heapUsedBytes,'By');
  gauge('energyos_runtime_cpu_percent',sample.cpuPercent,'%');gauge('energyos_runtime_uptime_seconds',sample.uptimeSeconds,'s');
  gauge('energyos_event_loop_p95_milliseconds',sample.eventLoop.p95Ms,'ms');gauge('energyos_event_loop_p99_milliseconds',sample.eventLoop.p99Ms,'ms');
@@ -66,10 +72,11 @@ export class RuntimeMetricsExporter{
   try{
    const body=encodeRuntimeMetrics(sample,this.instance);
    if(Buffer.byteLength(body)>32768){this.dropped++;return;}
+   const sentAt=Date.now();
    let settled=false;
    const finish=(ok:boolean)=>{
     if(settled)return;settled=true;clearTimeout(this.timer);this.timer=undefined;this.pending=undefined;
-    if(ok){this.sent++;this.failures=0;this.nextAt=Date.now()+60000;}
+    if(ok){this.sent++;this.failures=0;this.nextAt=sentAt+55000;}
     else{this.failures=Math.min(4,this.failures+1);this.dropped++;this.nextAt=Date.now()+Math.min(300000,60000*2**(this.failures-1));}
    };
    const req=request(this.endpoint,{method:'POST',agent:false,headers:{'content-type':'application/json','content-length':Buffer.byteLength(body)}},res=>{

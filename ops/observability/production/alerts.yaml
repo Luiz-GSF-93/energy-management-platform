@@ -1,4 +1,28 @@
 groups:
+  - name: energyos-portal-dependencies
+    rules:
+      - alert: EnergyOSPortalDatabaseUnavailable
+        expr: energyos_database_readiness{process_role="API"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: A API do EnergyOS perdeu acesso ao banco usado pelo Portal.
+      - alert: EnergyOSPortalAuthUnavailable
+        expr: energyos_auth_readiness{process_role="API"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: A API do EnergyOS perdeu acesso à autenticação do Portal.
+      - alert: EnergyOSPortalReadinessUnknown
+        expr: >-
+          energyos_database_readiness{process_role="API"} == 2
+          or energyos_auth_readiness{process_role="API"} == 2
+          or absent(energyos_database_readiness{process_role="API"})
+          or absent(energyos_auth_readiness{process_role="API"})
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: Não foi possível medir a prontidão das dependências do Portal.
   - name: energyos-runtime
     rules:
       - alert: EnergyOSCollectorUnavailable

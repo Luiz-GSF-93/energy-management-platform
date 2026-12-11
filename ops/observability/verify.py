@@ -70,7 +70,7 @@ def main():
         process_privileges("grafana", 472)
         request("http://grafana:3000/api/folders", {"uid": "energyos-persistence-test", "title": "Disposable persistence marker"}, auth=True)
     now = str(time.time_ns())
-    gauge = lambda name, attrs=[]: {"name": name, "description": "PRIVATE_CANARY_DESCRIPTION", "gauge": {"dataPoints": [{"timeUnixNano": now, "asDouble": 1, "attributes": attrs}]}}
+    gauge = lambda name, attrs=(), value=1: {"name": name, "description": "PRIVATE_CANARY_DESCRIPTION", "gauge": {"dataPoints": [{"timeUnixNano": now, "asDouble": value, "attributes": list(attrs)}]}}
     resource = {"attributes": [
         {"key": "service.name", "value": {"stringValue": "energyos-api"}},
         {"key": "service.instance.id", "value": {"stringValue": "11111111-1111-4111-8111-111111111111"}},
@@ -79,9 +79,20 @@ def main():
     attrs = [{"key": "private_cnpj", "value": {"stringValue": "PRIVATE_CANARY_CNPJ"}}]
     fixture = {"resourceMetrics": [{"resource": resource, "scopeMetrics": [{"scope": {"name": "PRIVATE_CANARY_SCOPE"}, "metrics": [
         gauge("energyos_runtime_rss_bytes", attrs), gauge("PRIVATE_CANARY_DOCUMENT"),
+        gauge("energyos_database_readiness", attrs), gauge("energyos_auth_readiness", attrs, value=0),
         gauge("energyos_poller_active", [{"key": "stage", "value": {"stringValue": "PRIVATE_CANARY_STAGE"}}])]}]}]}
     request("http://collector:4318/v1/metrics", fixture)
     wait(lambda: bool(query('energyos_runtime_rss_bytes{process_role="API"}')), "Privacy fixture not observed")
+    wait(lambda: bool(query('energyos_database_readiness{process_role="API"} == 1')), "Database readiness not observed")
+    wait(lambda: bool(query('energyos_auth_readiness{process_role="API"} == 0')), "Auth failure state not observed")
+    def auth_alert_pending():
+        rules = request("http://prometheus:9090/api/v1/rules")["data"]["groups"]
+        alerts = {rule["name"]: rule for group in rules for rule in group["rules"] if rule["type"] == "alerting"}
+        return (alerts.get("EnergyOSPortalAuthUnavailable", {}).get("state") in {"pending", "firing"}
+                and alerts.get("EnergyOSPortalDatabaseUnavailable", {}).get("state") == "inactive"
+                and alerts.get("EnergyOSPortalReadinessUnknown", {}).get("state") == "inactive")
+
+    wait(auth_alert_pending, "Prometheus did not isolate the failure to Auth")
     series = request("http://prometheus:9090/api/v1/series?" + urlencode({"match[]": '{job="' + JOB + '"}'}))
     metadata = request("http://prometheus:9090/api/v1/metadata")
     if "PRIVATE_CANARY" in json.dumps([series, metadata]):
