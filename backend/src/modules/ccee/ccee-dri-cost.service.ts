@@ -1,11 +1,12 @@
 import {cceeFinancialCandidate} from './ccee-financial-candidate';
-import {Body,Controller,ForbiddenException,Get,Injectable,Param,Post,BadRequestException,ConflictException} from '@nestjs/common';
+import {Body,Controller,ForbiddenException,Get,Injectable,Optional,Param,Post,BadRequestException,ConflictException} from '@nestjs/common';
 import {Tenant} from '../../common/decorators/tenant.decorator';
 import {TenantContext} from '../../common/interfaces/tenant-context.interface';
 import {PERMISSIONS} from '../../common/constants/permissions';
 import {MonthlyCostsService} from '../contracts/services/monthly-costs.service';
 import {CceeDriService} from './ccee-dri.service';
 import {cceeMonth,cceeObject,cceeText} from './ccee-data.model';
+import {SupabaseService} from '../../services/supabase.service';
 import {contractHash} from './ccee-contract-api.model';
 export function driMcpCandidate(value:any){
  const j=value?.job,b=value?.binding,d=j?.result?.data;
@@ -22,8 +23,27 @@ export function driMcpCandidate(value:any){
 export function driCostCandidate(value:any){const d=value?.job?.result?.data;return d?.reportId==='114'&&d?.frameId==='451'?{...driMcpCandidate(value),rubric:'MCP',label:'CCEE · liquidação MCP'}:cceeFinancialCandidate(value);}
 @Injectable()
 export class CceeDriCostService{
- constructor(private dri:CceeDriService,private costs:MonthlyCostsService){}
+ constructor(private dri:CceeDriService,private costs:MonthlyCostsService,@Optional() private db?:SupabaseService){}
  async candidate(t:TenantContext,id:string){const source=await this.dri.job(t,id);return{organizationId:t.organizationId,candidate:driCostCandidate(source)};}
+ async prepareEqualSplit(t:TenantContext,id:string,month:string,sourceHash:string){
+  if(!t.permissions.includes(PERMISSIONS.ORGANIZATION_CONTRACTS_UPDATE))throw new ForbiddenException('Preparar custos exige permissão de contratos.');
+  cceeMonth(month);
+  const source=await this.dri.job(t,id);
+  const candidate=driCostCandidate(source);
+  if(candidate.accountingMonth!==month||candidate.sourceHash!==sourceHash||candidate.rubric==='GUARANTEE')throw new ConflictException('O quadro financeiro ou a competência mudou.');
+  if(!this.db)throw Error('CCEE_EQUAL_SPLIT_UNCONFIRMED');
+  const {data,error}=await this.db.getClient().rpc('ccee_eva_prepare_equal_split',{
+   p_org:t.organizationId,p_actor:t.userId,p_job:id,p_month:month,p_source_hash:sourceHash,
+   p_rubric:candidate.rubric,p_amount:candidate.amount,p_effect:candidate.suggestedEffect,
+   p_label:candidate.label,p_mapping:candidate.mapVersion
+  });
+  if(error){
+   if(error.code==='42501')throw new ForbiddenException('As unidades da empresa precisam de representação DRI conferida para esta competência.');
+   if(['40001','22023','P3601','P3602','23505'].includes(error.code))throw new ConflictException('Confira a alocação ou os custos existentes de todas as unidades.');
+   throw Error('CCEE_EQUAL_SPLIT_UNCONFIRMED');
+  }
+  return data;
+ }
  async prepare(t:TenantContext,id:string,input:unknown){
   if(t.accessMode!=='platform_operation'&&!t.permissions.includes(PERMISSIONS.ORGANIZATION_CONTRACTS_UPDATE))throw new ForbiddenException('Preparar custos exige permissão de contratos.');
   const b=cceeObject(input,['month','effect','sourceHash','reason','confirmed']);cceeMonth(b.month);cceeText(b.reason,700,30);

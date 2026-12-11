@@ -87,10 +87,12 @@ export class EvaOperationalFlowService implements OnModuleInit,OnModuleDestroy{
       :{ready:[],review:[]};
      const review=[...selection.review];
      const imported:string[]=[];
-     for(const {candidate,sourceReference} of selection.ready){
+     for(const {candidate,sourceReference,allocationMethod} of selection.ready){
       if(!writing){await this.rpc('eva_flow_worker',{...args,p_action:'begin_write'});writing=true;}
       try{
-       await this.costs.prepare(t,candidate.jobId,{month:run.month,effect:candidate.suggestedEffect,sourceHash:candidate.sourceHash,reason:'Política auditada de alocação automática: '+sourceReference.slice(0,550),confirmed:true});
+       if(allocationMethod==='EQUAL_SPLIT'){
+        await this.costs.prepareEqualSplit(t,candidate.jobId,run.month,candidate.sourceHash);
+       }else await this.costs.prepare(t,candidate.jobId,{month:run.month,effect:candidate.suggestedEffect,sourceHash:candidate.sourceHash,reason:'Política auditada de alocação automática: '+sourceReference.slice(0,550),confirmed:true});
        imported.push(candidate.rubric);
       }catch(error){
        if(!(error instanceof BadRequestException||error instanceof ConflictException||error instanceof ForbiddenException))throw error;

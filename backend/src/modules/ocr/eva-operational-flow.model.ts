@@ -12,7 +12,7 @@ export function operationalReviewReceipt(row:any,run:any,document:any){
  return !!row&&row.organization_id===run.organization_id&&row.customer_id===run.customer_id&&row.month===run.month&&row.consumer_unit_id===run.consumer_unit_id&&row.report?.scope?.kind==='UNIT'&&row.report?.unitIds?.length===1&&row.report.unitIds[0]===run.consumer_unit_id&&['READY_FOR_REVIEW','INCOMPLETE','APPROVED'].includes(row.state)&&u?.documentId===document?.id&&u?.sourceHash===document?.fileHash;
 }
 type OperationalCceeCandidate = ReturnType<typeof import('../ccee/ccee-dri-cost.service').driCostCandidate>;
-type FinancialAllocationRule = {bindingId:string; rubrics:string[]; sourceReference:string};
+type FinancialAllocationRule = {bindingId:string; rubrics:string[]; sourceReference:string; allocationMethod?:'UNIT'|'EQUAL_SPLIT'};
 
 /** SUM001 summarizes the same MCP liquidation detailed in LFN001. */
 export function operationalCceeCosts(candidates:OperationalCceeCandidate[],rules:FinancialAllocationRule[],bindingId:string,allocationAmbiguous:boolean){
@@ -23,7 +23,7 @@ export function operationalCceeCosts(candidates:OperationalCceeCandidate[],rules
   group.push(candidate);
   byRubric.set(candidate.rubric,group);
  }
- const ready:{candidate:OperationalCceeCandidate; sourceReference:string}[]=[];
+ const ready:{candidate:OperationalCceeCandidate; sourceReference:string; allocationMethod:'UNIT'|'EQUAL_SPLIT'}[]=[];
  const review:string[]=[];
  for(const [rubric,group] of byRubric){
   const [first,second]=group;
@@ -34,8 +34,8 @@ export function operationalCceeCosts(candidates:OperationalCceeCandidate[],rules
   const summary=isSameMcp&&group.some(c=>c.reportId==='114'&&c.frameId==='451');
   const candidate=group.length===1?first:summary?detail:undefined;
   const matching=rules.filter(rule=>rule.bindingId===bindingId&&rule.rubrics.includes(rubric));
-  if(allocationAmbiguous||!candidate||matching.length!==1){review.push(rubric);continue;}
-  ready.push({candidate,sourceReference:matching[0].sourceReference});
+  if(!candidate||matching.length!==1||allocationAmbiguous&&matching[0].allocationMethod!=='EQUAL_SPLIT'){review.push(rubric);continue;}
+  ready.push({candidate,sourceReference:matching[0].sourceReference,allocationMethod:matching[0].allocationMethod??'UNIT'});
  }
  return {ready,review};
 }
