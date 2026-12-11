@@ -2,6 +2,7 @@ import {portalPreparationContext,expandPreparedComponents} from '../common/servi
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createClient } from '@supabase/supabase-js';
+import {backoffBackgroundClaims} from '../common/services/background-claim-backoff';
 import {boundedRestReads} from '../common/services/read-deadline';
 import {portalRequestScope,scopedPortalClient} from '../common/services/portal-customer-context';
 
@@ -19,7 +20,7 @@ export class SupabaseService {
       throw new Error('Supabase configuration unavailable');
     }
 
-    this.supabase = createClient(supabaseUrl, supabaseKey,{global:{fetch:boundedRestReads()}});
+    this.supabase = createClient(supabaseUrl, supabaseKey,{global:{fetch:backoffBackgroundClaims(boundedRestReads())}});
   }
 
   getClient() {
