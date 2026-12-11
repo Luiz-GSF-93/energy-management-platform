@@ -44,7 +44,19 @@ try{
  await db.exec(migration('20260925_f1_36_monthly_costs.sql'));
  await db.exec(migration('20261001_f1_140_supplier_without_invoice.sql'));
  const allocated=migration('20261453_ccee_equal_unit_allocation.sql');
- await db.exec(allocated.slice(allocated.indexOf('CREATE OR REPLACE FUNCTION public.ccee_eva_prepare_equal_split'),allocated.lastIndexOf("NOTIFY pgrst")));
+ await db.exec(`CREATE FUNCTION public.eva_flow_action(text,text,text,text,text,jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$
+ DECLARE rule jsonb := $6;
+ BEGIN
+  IF rule-ARRAY['bindingId','rubrics','sourceReference']<>'{}'::jsonb OR jsonb_typeof(rule->'rubrics')<>'array' THEN
+   RAISE EXCEPTION 'Invalid rule' USING ERRCODE='22023';
+  END IF;
+  RETURN jsonb_build_object('existingReviewBehavior','preserved');
+ END$$;`);
+ await db.exec(allocated);
+ await db.exec(allocated);
+ const validateRule=rule=>db.query('select eva_flow_action(null,null,null,null,null,$1::jsonb) as result',[JSON.stringify(rule)]);
+ assert.deepEqual((await validateRule({rubrics:[],allocationMethod:'EQUAL_SPLIT'})).rows[0].result,{existingReviewBehavior:'preserved'});
+ await assert.rejects(validateRule({rubrics:[],allocationMethod:'INVALID'}),{code:'22023'});
  assert.equal((await db.query("select has_function_privilege('authenticated','ccee_eva_prepare_equal_split(text,text,uuid,text,text,text,text,text,text,text)','EXECUTE') as allowed")).rows[0].allowed,false);
  await db.query("insert into ccee_unit_authorizations values($1,'org','customer','a',1,'APPROVED','123','11111111000111','2026-01-01',null)",[binding]);
  await db.query("insert into eva_operational_policies values('org',true,true,$1)",[JSON.stringify([{bindingId:binding,rubrics:['ASSOCIATIVE'],allocationMethod:'EQUAL_SPLIT',sourceReference:'Autorização documentada para dividir o total igualmente.'}])]);
