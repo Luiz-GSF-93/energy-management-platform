@@ -1,67 +1,21 @@
 BEGIN;
 SET LOCAL lock_timeout='5s';
 
-CREATE OR REPLACE FUNCTION public.eva_flow_action(p_org text,p_actor text,p_action text,p_unit text DEFAULT NULL,p_month text DEFAULT NULL,p_body jsonb DEFAULT '{}') RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog SET statement_timeout='30s' AS $$
-DECLARE rights jsonb;p public.eva_operational_policies;r public.eva_operational_reviews;v public.eva_assisted_closing_versions;c public.calculation_monthly_costs;u public.consumer_units;rule jsonb;existing public.ccee_integration_events;req uuid;reply jsonb;role_name text;
+-- Preserve the installed operational flow, including production-only revisions.
+-- Add allocationMethod to the existing financial-rule validator and fail on drift.
+DO $patch$
+DECLARE
+ definition text := pg_get_functiondef('public.eva_flow_action(text,text,text,text,text,jsonb)'::regprocedure);
+ old_clause text := $clause$rule-ARRAY['bindingId','rubrics','sourceReference']<>'{}'::jsonb OR jsonb_typeof(rule->'rubrics')$clause$;
+ new_clause text := $clause$rule-ARRAY['bindingId','rubrics','sourceReference','allocationMethod']<>'{}'::jsonb OR (rule ? 'allocationMethod' AND coalesce(rule->>'allocationMethod','') NOT IN ('UNIT','EQUAL_SPLIT')) OR jsonb_typeof(rule->'rubrics')$clause$;
 BEGIN
- rights:=public.eva_flow_actor(p_org,p_actor,p_action NOT IN('read','status','notifications'));
- IF jsonb_typeof(p_body) IS DISTINCT FROM 'object' OR octet_length(p_body::text)>40000 OR p_action NOT IN('read','configure','status','submit','return','ack_costs') THEN RAISE EXCEPTION 'Invalid operational command' USING ERRCODE='22023';END IF;
- SELECT * INTO p FROM public.eva_operational_policies WHERE organization_id=p_org;
- IF p_action='read' THEN PERFORM public.assert_ccee_data_actor(p_org,p_actor,'view');RETURN jsonb_build_object('organizationId',p_org,'policy',to_jsonb(p),'canManage',rights->'canManage','canConfigure',rights->>'role'='admin_org','runsTotal',(SELECT count(*) FROM public.eva_operational_runs rr WHERE rr.organization_id=p_org),'runs',(SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]') FROM(SELECT rr.*,cu.name unit_name,cc.company_name customer_name FROM public.eva_operational_runs rr JOIN public.consumer_units cu ON cu.id=rr.consumer_unit_id AND cu.organization_id=rr.organization_id JOIN public.customers cc ON cc.id=rr.customer_id AND cc.organization_id=rr.organization_id WHERE rr.organization_id=p_org ORDER BY rr.updated_at DESC LIMIT 100)x),'rows',(SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]') FROM(SELECT q.*,cust.company_name customer_name,unitrow.name unit_name FROM public.eva_operational_reviews q JOIN public.customers cust ON cust.id=q.customer_id AND cust.organization_id=q.organization_id JOIN public.consumer_units unitrow ON unitrow.id=q.consumer_unit_id AND unitrow.organization_id=q.organization_id WHERE q.organization_id=p_org ORDER BY q.updated_at DESC LIMIT 100)x));END IF;
- IF p_action='configure' THEN
-  PERFORM public.ccee_permanent_automation_actor(p_org,p_actor);
-  IF rights->>'role' IS DISTINCT FROM 'admin_org' OR rights->'canManage' IS DISTINCT FROM 'true'::jsonb OR p_org<>'org_default' OR p_body-ARRAY['enabled','reason','requestId','calendarRules','financialRules','discoverBindings','prepareSources','revision']<>'{}'::jsonb OR jsonb_typeof(p_body->'enabled') IS DISTINCT FROM 'boolean' OR length(coalesce(p_body->>'reason','')) NOT BETWEEN 20 AND 1000 THEN RAISE EXCEPTION 'Administrator policy required' USING ERRCODE='42501';END IF;
-  req:=(p_body->>'requestId')::uuid;IF req IS NULL THEN RAISE EXCEPTION 'Request required';END IF;
-  SELECT * INTO existing FROM public.ccee_integration_events WHERE organization_id=p_org AND request_id=req;
-  IF FOUND THEN IF existing.actor_id<>p_actor OR existing.details->'command' IS DISTINCT FROM to_jsonb(md5(p_body::text)) THEN RAISE EXCEPTION 'Policy request changed' USING ERRCODE='40001';END IF;RETURN existing.details->'result';END IF;
-  IF p.organization_id IS NOT NULL AND (p_body->>'revision')::integer IS DISTINCT FROM p.revision THEN RAISE EXCEPTION 'Policy changed' USING ERRCODE='40001';END IF;
-  IF jsonb_typeof(coalesce(p_body->'calendarRules','[]'))<>'array' OR jsonb_array_length(coalesce(p_body->'calendarRules','[]'))>100 OR jsonb_typeof(coalesce(p_body->'financialRules','[]'))<>'array' OR jsonb_array_length(coalesce(p_body->'financialRules','[]'))>100 THEN RAISE EXCEPTION 'Invalid rule set';END IF;
-  FOR rule IN SELECT * FROM jsonb_array_elements(coalesce(p_body->'financialRules','[]')) LOOP
-   IF rule-ARRAY['bindingId','rubrics','sourceReference','allocationMethod']<>'{}'::jsonb OR (rule ? 'allocationMethod' AND coalesce(rule->>'allocationMethod','') NOT IN ('UNIT','EQUAL_SPLIT')) OR jsonb_typeof(rule->'rubrics')<>'array' OR length(coalesce(rule->>'sourceReference','')) NOT BETWEEN 20 AND 1000 THEN RAISE EXCEPTION 'Allocation evidence required';END IF;
-   PERFORM public.assert_ccee_data_binding(p_org,(rule->>'bindingId')::uuid,date_trunc('month',now())::date,'DRI_READ');
-   IF EXISTS(SELECT 1 FROM jsonb_array_elements_text(rule->'rubrics') x WHERE x NOT IN('MCP','EER','ASSOCIATIVE','PENALTY')) THEN RAISE EXCEPTION 'Unsupported financial rubric';END IF;
-  END LOOP;
-  FOR rule IN SELECT * FROM jsonb_array_elements(coalesce(p_body->'calendarRules','[]')) LOOP
-   IF rule-ARRAY['bindingId','codes','responsibleId','sourceReference']<>'{}'::jsonb OR jsonb_typeof(rule->'codes')<>'array' OR jsonb_array_length(rule->'codes')>100 OR length(coalesce(rule->>'sourceReference','')) NOT BETWEEN 20 AND 1000 THEN RAISE EXCEPTION 'Calendar applicability evidence required';END IF;
-   PERFORM public.assert_ccee_data_binding(p_org,(rule->>'bindingId')::uuid,date_trunc('month',now())::date,'AGENDA');
-   IF NOT EXISTS(SELECT 1 FROM public.organization_members WHERE organization_id=p_org AND user_id::text=rule->>'responsibleId' AND upper(status)='ACTIVE') THEN RAISE EXCEPTION 'Calendar responsible unavailable';END IF;
-   IF EXISTS(SELECT 1 FROM jsonb_array_elements_text(rule->'codes') code WHERE NOT EXISTS(SELECT 1 FROM public.ccee_calendar_items i JOIN public.ccee_calendar_versions cal ON cal.id=i.version_id WHERE cal.reviewed_at IS NOT NULL AND i.code=code)) THEN RAISE EXCEPTION 'Reviewed calendar code required';END IF;
-  END LOOP;
-  INSERT INTO public.eva_operational_policies(organization_id,enabled,actor_id,reason,discover_bindings,prepare_sources,calendar_rules,financial_rules) VALUES(p_org,(p_body->>'enabled')::boolean,p_actor,p_body->>'reason',coalesce((p_body->>'discoverBindings')::boolean,true),coalesce((p_body->>'prepareSources')::boolean,true),coalesce(p_body->'calendarRules','[]'),coalesce(p_body->'financialRules','[]'))
-  ON CONFLICT(organization_id) DO UPDATE SET enabled=excluded.enabled,actor_id=excluded.actor_id,reason=excluded.reason,discover_bindings=excluded.discover_bindings,prepare_sources=excluded.prepare_sources,calendar_rules=excluded.calendar_rules,financial_rules=excluded.financial_rules,revision=eva_operational_policies.revision+1,updated_at=now() RETURNING * INTO p;
-  FOR u IN SELECT * FROM public.consumer_units WHERE organization_id=p_org AND status='ACTIVE' LOOP PERFORM public.eva_flow_wake(p_org,u.customer_id,u.id,to_char(now() AT TIME ZONE 'America/Sao_Paulo','YYYY-MM'),'UNIT_SYNC');
-   PERFORM public.eva_flow_wake(p_org,u.customer_id,u.id,to_char(d.reference_month,'YYYY-MM'),'CLOSING') FROM public.documents d WHERE d.organization_id=p_org AND d.consumer_unit_id=u.id AND d.document_type='INVOICE_DISTRIBUTOR' AND d.file_verified AND d.reference_month>=date_trunc('month',now())-interval '12 months' AND NOT EXISTS(SELECT 1 FROM public.eva_assisted_closing_versions cv WHERE cv.organization_id=p_org AND cv.customer_id=u.customer_id AND cv.month=to_char(d.reference_month,'YYYY-MM') AND cv.report->'unitIds'?u.id AND cv.version=(SELECT max(n.version) FROM public.eva_assisted_closing_versions n WHERE n.organization_id=p_org AND n.customer_id=u.customer_id AND n.month=cv.month AND n.report->'unitIds'?u.id) AND (SELECT e.state FROM public.eva_assisted_closing_events e WHERE e.closing_id=cv.id ORDER BY e.sequence DESC LIMIT 1)='APPROVED' AND EXISTS(SELECT 1 FROM jsonb_array_elements(cv.report->'units') x WHERE x->>'id'=u.id AND x->>'documentId'=d.id AND x->>'sourceHash'=d.file_hash));END LOOP;
-  reply:=to_jsonb(p);INSERT INTO public.ccee_integration_events(organization_id,actor_id,event,request_id,details) VALUES(p_org,p_actor,'EVA_OPERATIONAL_POLICY',req,jsonb_build_object('command',md5(p_body::text),'result',reply-'calendar_rules'-'financial_rules'));RETURN reply;
+ IF strpos(definition,new_clause)>0 THEN RETURN; END IF;
+ IF (length(definition)-length(replace(definition,old_clause,'')))/length(old_clause)<>1 THEN
+  RAISE EXCEPTION 'EVA financial allocation validator changed';
  END IF;
- IF p_unit IS NULL OR p_month IS NULL OR p_month!~'^20[0-9]{2}-(0[1-9]|1[0-2])$' OR NOT EXISTS(SELECT 1 FROM public.consumer_units WHERE id=p_unit AND organization_id=p_org) THEN RAISE EXCEPTION 'Unit scope required' USING ERRCODE='42501';END IF;
- SELECT * INTO r FROM public.eva_operational_reviews WHERE organization_id=p_org AND consumer_unit_id=p_unit AND month=p_month FOR UPDATE;
- IF p_action='status' THEN RETURN jsonb_build_object('organizationId',p_org,'enabled',coalesce(p.enabled,false),'review',to_jsonb(r),'canPrepare',rights->'canPrepare','canManage',rights->'canManage');END IF;
- IF p.enabled IS DISTINCT FROM true THEN RAISE EXCEPTION 'Operational flow disabled' USING ERRCODE='42501';END IF;
- req:=(p_body->>'requestId')::uuid;IF req IS NULL THEN RAISE EXCEPTION 'Request required';END IF;
- SELECT * INTO existing FROM public.ccee_integration_events WHERE organization_id=p_org AND request_id=req;
- IF FOUND THEN IF existing.actor_id<>p_actor OR existing.details->'command' IS DISTINCT FROM jsonb_build_object('action',p_action,'unit',p_unit,'month',p_month,'body',p_body) THEN RAISE EXCEPTION 'Changed request' USING ERRCODE='40001';END IF;RETURN existing.details->'result';END IF;
- IF p_action='ack_costs' THEN
-  IF p_body-ARRAY['requestId','costId','revision','confirmed','reason']<>'{}'::jsonb OR p_body->'confirmed' IS DISTINCT FROM 'true'::jsonb OR length(coalesce(p_body->>'reason','')) NOT BETWEEN 20 AND 2000 THEN RAISE EXCEPTION 'Explicit cost coverage required';END IF;
-  SELECT * INTO c FROM public.calculation_monthly_costs WHERE organization_id=p_org AND consumer_unit_id=p_unit AND month=p_month AND id=(p_body->>'costId')::uuid AND revision=(p_body->>'revision')::integer;
-  IF NOT FOUND OR NOT (c.costs->'noCosts'='true'::jsonb OR EXISTS(SELECT 1 FROM jsonb_array_elements(c.costs->'items') i WHERE i->>'category'='CCEE' AND i->>'scenario'='ACL')) THEN RAISE EXCEPTION 'Cost revision changed' USING ERRCODE='40001';END IF;
-  INSERT INTO public.eva_operational_reviews(organization_id,customer_id,consumer_unit_id,month,cost_ack) VALUES(p_org,c.customer_id,p_unit,p_month,jsonb_build_object('costId',c.id,'revision',c.revision,'costHash',encode(sha256(convert_to(jsonb_build_object('costs',c.costs,'source',c.source_reference,'notes',c.notes)::text,'UTF8')),'hex'),'actor',p_actor,'reason',p_body->>'reason','at',now()))
-  ON CONFLICT(organization_id,consumer_unit_id,month) DO UPDATE SET cost_ack=excluded.cost_ack,revision=eva_operational_reviews.revision+1,updated_at=now() RETURNING * INTO r;
-  PERFORM public.eva_flow_wake(p_org,c.customer_id,p_unit,p_month,'CLOSING');
- ELSE
-  SELECT * INTO v FROM public.eva_assisted_closing_versions WHERE id=r.closing_id AND organization_id=p_org AND consumer_unit_id=p_unit AND month=p_month;
-  IF v.id IS NULL OR r.closing_id IS DISTINCT FROM (p_body->>'closingId')::uuid OR r.closing_hash IS DISTINCT FROM p_body->>'hash' OR v.payload_hash IS DISTINCT FROM r.closing_hash OR EXISTS(SELECT 1 FROM public.eva_assisted_closing_versions n WHERE n.organization_id=p_org AND n.customer_id=v.customer_id AND n.month=p_month AND n.version>v.version AND n.report#>>'{scope,kind}'='UNIT' AND n.report->'unitIds' ? p_unit) THEN RAISE EXCEPTION 'Review sources changed' USING ERRCODE='40001';END IF;
-  IF p_body-ARRAY['requestId','closingId','hash','reason','confirmed']<>'{}'::jsonb OR p_body->'confirmed' IS DISTINCT FROM 'true'::jsonb OR length(coalesce(p_body->>'reason','')) NOT BETWEEN 20 AND 1000 THEN RAISE EXCEPTION 'Review confirmation required';END IF;
-  IF p_action='submit' THEN
-   IF v.report->'approvalEligible' IS DISTINCT FROM 'true'::jsonb OR r.state NOT IN('READY_OPERATOR','RETURNED') OR (SELECT state FROM public.eva_assisted_closing_events WHERE closing_id=v.id ORDER BY sequence DESC LIMIT 1)<>'READY_FOR_REVIEW' THEN RAISE EXCEPTION 'Complete the two evidence groups before submission' USING ERRCODE='22023';END IF;
-   UPDATE public.eva_operational_reviews SET state='SUBMITTED',submitted_by=p_actor,submitted_at=now(),revision=revision+1,updated_at=now() WHERE id=r.id RETURNING * INTO r;
-  ELSE
-   IF rights->'canManage' IS DISTINCT FROM 'true'::jsonb OR r.state<>'SUBMITTED' THEN RAISE EXCEPTION 'Manager review required' USING ERRCODE='42501';END IF;
-   UPDATE public.eva_operational_reviews SET state='RETURNED',returned_by=p_actor,return_reason=p_body->>'reason',revision=revision+1,updated_at=now() WHERE id=r.id RETURNING * INTO r;
-  END IF;
- END IF;
- reply:=to_jsonb(r);INSERT INTO public.ccee_integration_events(organization_id,actor_id,event,request_id,details) VALUES(p_org,p_actor,'EVA_OPERATIONAL_'||upper(p_action),req,jsonb_build_object('command',jsonb_build_object('action',p_action,'unit',p_unit,'month',p_month,'body',p_body),'result',reply));RETURN reply;
-END$$;
+ EXECUTE replace(definition,old_clause,new_clause);
+END
+$patch$;
 
 CREATE OR REPLACE FUNCTION public.ccee_eva_prepare_equal_split(
  p_org text,p_actor text,p_job uuid,p_month text,p_source_hash text,p_rubric text,
