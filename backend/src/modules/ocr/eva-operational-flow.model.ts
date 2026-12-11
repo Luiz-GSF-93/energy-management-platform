@@ -11,6 +11,35 @@ export function operationalReviewReceipt(row:any,run:any,document:any){
  const u=row?.report?.units?.find((v:any)=>v.id===run.consumer_unit_id);
  return !!row&&row.organization_id===run.organization_id&&row.customer_id===run.customer_id&&row.month===run.month&&row.consumer_unit_id===run.consumer_unit_id&&row.report?.scope?.kind==='UNIT'&&row.report?.unitIds?.length===1&&row.report.unitIds[0]===run.consumer_unit_id&&['READY_FOR_REVIEW','INCOMPLETE','APPROVED'].includes(row.state)&&u?.documentId===document?.id&&u?.sourceHash===document?.fileHash;
 }
+type OperationalCceeCandidate = ReturnType<typeof import('../ccee/ccee-dri-cost.service').driCostCandidate>;
+type FinancialAllocationRule = {bindingId:string; rubrics:string[]; sourceReference:string};
+
+/** SUM001 summarizes the same MCP liquidation detailed in LFN001. */
+export function operationalCceeCosts(candidates:OperationalCceeCandidate[],rules:FinancialAllocationRule[],bindingId:string,allocationAmbiguous:boolean){
+ const byRubric=new Map<string,OperationalCceeCandidate[]>();
+ for(const candidate of candidates){
+  if(candidate.rubric==='GUARANTEE'||candidate.authorizationId!==bindingId)continue;
+  const group=byRubric.get(candidate.rubric)??[];
+  group.push(candidate);
+  byRubric.set(candidate.rubric,group);
+ }
+ const ready:{candidate:OperationalCceeCandidate; sourceReference:string}[]=[];
+ const review:string[]=[];
+ for(const [rubric,group] of byRubric){
+  const [first,second]=group;
+  const isSameMcp=rubric==='MCP'&&group.length===2&&first.amount===second.amount
+   &&first.suggestedEffect===second.suggestedEffect&&first.unitId===second.unitId
+   &&first.customerId===second.customerId&&first.accountingMonth===second.accountingMonth;
+  const detail=isSameMcp?group.find(c=>c.reportId==='56'&&c.frameId==='264'):undefined;
+  const summary=isSameMcp&&group.some(c=>c.reportId==='114'&&c.frameId==='451');
+  const candidate=group.length===1?first:summary?detail:undefined;
+  const matching=rules.filter(rule=>rule.bindingId===bindingId&&rule.rubrics.includes(rubric));
+  if(allocationAmbiguous||!candidate||matching.length!==1){review.push(rubric);continue;}
+  ready.push({candidate,sourceReference:matching[0].sourceReference});
+ }
+ return {ready,review};
+}
+
 /** Partial API coverage stays provisional until the exact cost revision is checked.
  * A subsequent API reference is a reservation, not revocation of that human review. */
 export function applyOperationalCceeReview(report:any,sources:any){

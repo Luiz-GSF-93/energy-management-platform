@@ -10,7 +10,7 @@ import {CceeDataService} from '../ccee/ccee-data.service';
 import {CceeDriCostService} from '../ccee/ccee-dri-cost.service';
 import {resolutionId} from './ocr-resolution-plan';
 import {closingCceeLocal} from './closing-ccee-local';
-import {operationalBindingState,operationalReviewReceipt} from './eva-operational-flow.model';
+import {operationalBindingState,operationalCceeCosts,operationalReviewReceipt} from './eva-operational-flow.model';
 
 /** Coordinates existing guarded draft services. Never calls OCR, AI or a SOAP transport. */
 @Injectable()
@@ -79,16 +79,28 @@ export class EvaOperationalFlowService implements OnModuleInit,OnModuleDestroy{
     }
     if(c.intakeActive){await finish('WAITING',{binding,notice:'Preparação já em execução no recebimento original. Nenhuma escrita concorrente iniciada.'});return;}
     if(!c.document?.id||!c.document.ocrReady){await finish('WAITING',{binding,notice:'Aguardando uma fatura única com leitura concluída nesta unidade e competência. Nenhuma leitura paga foi repetida.'});return;}
+    let cceeNotice='';
     if(c.policy.prepare_sources&&binding.state==='AUTHORIZED'){
      const local=await closingCceeLocal(this.db.getClient(),t,c.unit,run.month);
-     const rules=(c.policy.financial_rules??[]).filter((r:any)=>r.bindingId===c.binding.id);
-     for(const candidate of local.candidates??[]){if(candidate.rubric==='GUARANTEE')continue;if(local.candidates.filter((c:any)=>c.rubric===candidate.rubric).length!==1)continue;const rule=rules.find((r:any)=>r.rubrics.includes(candidate.rubric));
-      // Only a unique represented unit may receive a whole-agent row.
-      // Several units or several rows for a rubric require allocation review.
-      if((local as any).allocationAmbiguous)continue;
+     const selection=local.state==='CANDIDATES'&&!local.sourcesIncomplete
+      ?operationalCceeCosts(local.candidates,c.policy.financial_rules??[],c.binding.id,local.allocationAmbiguous===true)
+      :{ready:[],review:[]};
+     const review=[...selection.review];
+     const imported:string[]=[];
+     for(const {candidate,sourceReference} of selection.ready){
       if(!writing){await this.rpc('eva_flow_worker',{...args,p_action:'begin_write'});writing=true;}
-      try{await this.costs.prepare(t,candidate.jobId,{month:run.month,effect:candidate.suggestedEffect,sourceHash:candidate.sourceHash,reason:'Política auditada de alocação automática: '+(rule?.sourceReference??('Vínculo '+c.binding.id+' revisão '+c.binding.revision+'; rubrica '+candidate.mapVersion+'; única unidade representada para este CNPJ.')).slice(0,550),confirmed:true});}catch(error){if(!(error instanceof BadRequestException||error instanceof ConflictException||error instanceof ForbiddenException))throw error;/* Existing manual/aggregate or changed source is preserved for the second group. */}
+      try{
+       await this.costs.prepare(t,candidate.jobId,{month:run.month,effect:candidate.suggestedEffect,sourceHash:candidate.sourceHash,reason:'Política auditada de alocação automática: '+sourceReference.slice(0,550),confirmed:true});
+       imported.push(candidate.rubric);
+      }catch(error){
+       if(!(error instanceof BadRequestException||error instanceof ConflictException||error instanceof ForbiddenException))throw error;
+       review.push(candidate.rubric);
+      }
      }
+     if(imported.length)cceeNotice+=' CCEE DRI em rascunho: '+imported.join(', ')+'.';
+     if(review.length)cceeNotice+=' CCEE DRI requer conferência de alocação, fonte ou custo já existente: '+review.join(', ')+'.';
+     if(local.sourcesIncomplete)cceeNotice+=' Não foi possível conferir todos os resultados locais da CCEE.';
+     else if(local.state!=='CANDIDATES')cceeNotice+=' '+local.notice;
     }
     const requestId=resolutionId(['eva-flow-unit-1',run.organization_id,run.id,String(run.claimed_generation)]);
     if(!writing){await this.rpc('eva_flow_worker',{...args,p_action:'begin_write'});writing=true;}
@@ -100,7 +112,7 @@ export class EvaOperationalFlowService implements OnModuleInit,OnModuleDestroy{
      const row=h.rows?.find((r:any)=>r.id===requestId);if(!operationalReviewReceipt(row,run,c.document))throw error;prepared={row};
     }
     if(!operationalReviewReceipt(prepared.row,run,c.document))throw Error('FLOW_RECEIPT_UNCONFIRMED');
-    await finish('SUCCEEDED',{closingId:prepared.row.id,binding,needsReview:!prepared.row.report.approvalEligible,notice:prepared.row.report.approvalEligible?'Proposta pronta. O operador pode conferir e enviar ao gestor.':'Valores disponíveis preenchidos. Confira os dois grupos de informações complementares.'});
+    await finish('SUCCEEDED',{closingId:prepared.row.id,binding,needsReview:!prepared.row.report.approvalEligible,notice:(prepared.row.report.approvalEligible?'Proposta pronta. O operador pode conferir e enviar ao gestor.':'Valores disponíveis preenchidos. Confira os dois grupos de informações complementares.')+cceeNotice});
    }catch(error){
     const code=error instanceof Error&&/^[A-Z][A-Z0-9_]{2,80}$/.test(error.message)?error.message:'SOURCE_OR_ACCESS_REVIEW';
     const unknown=writing&&!(error instanceof BadRequestException||error instanceof ConflictException||error instanceof ForbiddenException);

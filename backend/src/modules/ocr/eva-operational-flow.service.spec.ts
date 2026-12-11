@@ -1,5 +1,6 @@
 import {EvaOperationalFlowService} from './eva-operational-flow.service';
-import {BadRequestException} from '@nestjs/common';
+import {CCEE_DATA_PERMISSIONS} from '../ccee/ccee-data.model';
+import {BadRequestException,ConflictException} from '@nestjs/common';
 describe('EVA operational worker receipts',()=>{
  const env={...process.env};afterEach(()=>{process.env=env});
  function fixture(){
@@ -8,12 +9,64 @@ describe('EVA operational worker receipts',()=>{
   const document={id:'invoice',fileHash:'a'.repeat(64),ocrReady:true};
   const context:any={run,policy:{organization_id:'org_default',prepare_sources:false,calendar_rules:[]},document,unit:{id:'unit',organization_id:'org_default',customer_id:'customer'},binding:null,discovery:{state:'REPRESENTATION_PENDING'},delegate:{userId:'actor',role:'admin_org',roleId:'role',permissions:[]}};
   const row=(id='saved')=>({id,organization_id:run.organization_id,customer_id:run.customer_id,consumer_unit_id:run.consumer_unit_id,month:run.month,state:'INCOMPLETE',report:{scope:{kind:'UNIT'},unitIds:['unit'],units:[{id:'unit',documentId:document.id,sourceHash:document.fileHash}],approvalEligible:false}});
-  const finishes:any[]=[],rpc=jest.fn(async(_name,b)=>{if(b.p_action==='claim')return{data:{run}};if(b.p_action==='context')return{data:context};if(b.p_action==='finish')finishes.push(b.p_body);return{data:{}}});
+  const finishes:any[]=[],rpc=jest.fn(async(_name,b):Promise<any>=>{if(b.p_action==='claim')return{data:{run}};if(b.p_action==='context')return{data:context};if(b.p_action==='finish')finishes.push(b.p_body);return{data:{}}});
   const closing={prepare:jest.fn(async(b)=>({row:row(b.requestId)})),history:jest.fn(async()=>({rows:[]}))},ccee={applyCalendar:jest.fn(async()=>({id:'task'}))},costs={prepare:jest.fn()};
   const autofill={history:jest.fn(),closingSnapshot:jest.fn()};
   const service=new EvaOperationalFlowService({getClient:()=>({rpc})} as any,closing as any,ccee as any,costs as any,autofill as any);
   return{service,context,run,document,closing,ccee,costs,rpc,finishes,row,autofill};
  }
+ function withCcee(difference=false,rule=true,shared=false,incomplete=false){
+  const f=fixture();
+  const b={id:'binding',organization_id:'org_default',customer_id:'customer',consumer_unit_id:'unit',status:'APPROVED',valid_from:'2025-01-01',valid_to:null,service_scope:['DRI_READ'],dri_tax_id:'11111111000111'};
+  f.context.binding=b;
+  f.context.delegate.permissions=[CCEE_DATA_PERMISSIONS.view];
+  f.context.policy.prepare_sources=true;
+  f.context.policy.financial_rules=rule?[{bindingId:b.id,rubrics:['MCP'],sourceReference:'Termo confirmado para alocação integral da rubrica na unidade.'}]:[];
+  const job=(id:string,reportId:string,frameId:string,column:string,signed:string)=>({
+   id,authorization_id:b.id,kind:'DRI_RESULTS',state:'SUCCEEDED',month:f.run.month+'-01',
+   result:{complete:true,data:{month:f.run.month,reportId,frameId,eventCode:id,participantTaxId:b.dri_tax_id,sourceHash:'b'.repeat(64),rows:[{reportId,frameId,columns:['CNPJ DO AGENTE',column],cells:[b.dri_tax_id,signed]}]}}
+  });
+  const jobs=[
+   job('summary','114','451','VALOR A LIQUIDAR PELO AGENTE - V_TOT_LIQUI A,M - (R$)','-20.00'),
+   job('detail','56','264','VALOR A LIQUIDAR (R$)',difference?'-21.00':'-20')
+  ];
+  const original=f.rpc.getMockImplementation()!;
+  f.rpc.mockImplementation(async(name,body)=>{
+   if(name==='ccee_closing_sources')return {data:{organizationId:b.organization_id,binding:b,jobs,allocationAmbiguous:shared}};
+   if(name==='ccee_data_action')return incomplete&&body.p_id==='summary'
+    ?{error:{code:'42501'}}
+    :{data:{job:jobs.find(j=>j.id===body.p_id),binding:b}};
+   return original(name,body);
+  });
+  return f;
+ }
+ it('uses the MCP liquidation once when SUM001 and LFN001 agree, before preparing the EVA proposal',async()=>{
+  const f=withCcee();
+  await f.service.runOnce();
+  expect(f.costs.prepare).toHaveBeenCalledTimes(1);
+  expect(f.costs.prepare).toHaveBeenCalledWith(expect.anything(),'detail',expect.objectContaining({effect:'COST',confirmed:true,reason:expect.stringContaining('Termo confirmado')}));
+  expect(f.costs.prepare.mock.invocationCallOrder[0]).toBeLessThan(f.closing.prepare.mock.invocationCallOrder[0]);
+  expect(f.finishes.at(-1).result.notice).toContain('CCEE DRI em rascunho: MCP');
+ });
+ it.each([
+  ['fontes divergentes',true,true,false,false],
+  ['regra ausente',false,false,false,false],
+  ['alocação compartilhada',false,true,true,false],
+  ['fonte local incompleta',false,true,false,true],
+ ] as const)('continua a preparação documental com %s',async(_name,difference,rule,shared,incomplete)=>{
+  const f=withCcee(difference,rule,shared,incomplete);
+  await f.service.runOnce();
+  expect(f.costs.prepare).not.toHaveBeenCalled();
+  expect(f.closing.prepare).toHaveBeenCalledTimes(1);
+  expect(f.finishes.at(-1).result.notice).toContain(incomplete?'todos os resultados locais':'requer conferência');
+ });
+ it('preserves existing costs and continues the proposal after a known conflict',async()=>{
+  const f=withCcee();
+  f.costs.prepare.mockRejectedValue(new ConflictException());
+  await f.service.runOnce();
+  expect(f.closing.prepare).toHaveBeenCalledTimes(1);
+  expect(f.finishes.at(-1).result.notice).toContain('custo já existente');
+ });
  it('rejects a malformed submission before refreshing or writing any financial source',async()=>{const f=fixture();const t:any={organizationId:'org_default',userId:'actor',role:'operacional'};await expect(f.service.action(t,'submit',{consumerUnitId:'bad',month:'2026-01',requestId:'bad',reason:'Confirmed review of current source',confirmed:true})).rejects.toBeInstanceOf(BadRequestException);expect(f.closing.prepare).not.toHaveBeenCalled();expect(f.rpc).not.toHaveBeenCalled();});
  it('rejects an unconfirmed cost coverage before any write',async()=>{const f=fixture();const t:any={organizationId:'org_default',userId:'actor',role:'admin_org'};const id='11111111-1111-4111-8111-111111111111';await expect(f.service.action(t,'ack_costs',{consumerUnitId:id,month:'2026-01',requestId:id,costId:id,revision:1,reason:'Current cost source confirmed by reviewer',confirmed:false})).rejects.toBeInstanceOf(BadRequestException);expect(f.rpc).not.toHaveBeenCalled();});
  it('does not let an operator reconcile interrupted financial sources',async()=>{const f=fixture(),id='11111111-1111-4111-8111-111111111111';await expect(f.service.action({organizationId:'org_default',userId:'operator',role:'operacional'} as any,'reconcile',{consumerUnitId:id,month:'2026-01',flowId:id,requestId:id,reason:'Confirmed original source before recovery',confirmed:true})).rejects.toThrow('administrador');expect(f.rpc).not.toHaveBeenCalled();});
