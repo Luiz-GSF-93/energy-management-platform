@@ -6,13 +6,14 @@ import type {Binding} from './BindingEvidence';
 
 const financialRubrics={MCP:'Liquidação MCP',EER:'Energia de reserva',ASSOCIATIVE:'Contribuição associativa',PENALTY:'Penalidades'} as const;
 type FinancialRubric=keyof typeof financialRubrics;
-type Allocation={bindingId:string;rubrics:FinancialRubric[];sourceReference:string};
+type Allocation={bindingId:string;rubrics:FinancialRubric[];sourceReference:string;allocationMethod?:'UNIT'|'EQUAL_SPLIT'};
 export default function EvaClosingFlow(){
  const [data,setData]=useState<any>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reason,setReason]=useState('');
  const [recovery,setRecovery]=useState<any>(null),[recoveryReason,setRecoveryReason]=useState(''),[recoveryConfirmed,setRecoveryConfirmed]=useState(false);
  const [financialBindings,setFinancialBindings]=useState<Binding[]|null>(null);
  const [financialBindingId,setFinancialBindingId]=useState('');
  const [rubrics,setRubrics]=useState<FinancialRubric[]>([]);
+ const [allocationMethod,setAllocationMethod]=useState<'UNIT'|'EQUAL_SPLIT'>('UNIT');
  const [allocationEvidence,setAllocationEvidence]=useState('');
  const [allocationReason,setAllocationReason]=useState('');
  const [allocationConfirmed,setAllocationConfirmed]=useState(false);
@@ -28,6 +29,7 @@ export default function EvaClosingFlow(){
   setFinancialBindingId(id);
   setRubrics(allocation?.rubrics??[]);
   setAllocationEvidence(allocation?.sourceReference??'');
+  setAllocationMethod(allocation?.allocationMethod??'UNIT');
   setAllocationReason('');
   setAllocationConfirmed(false);
   setAllocationNotice('');
@@ -39,7 +41,7 @@ export default function EvaClosingFlow(){
   try{
    const policy=data.policy;
    const financialRules=allocations.filter(rule=>rule.bindingId!==financialBindingId);
-   if(!remove)financialRules.push({bindingId:financialBindingId,rubrics,sourceReference:allocationEvidence.trim()});
+   if(!remove)financialRules.push({bindingId:financialBindingId,rubrics,sourceReference:allocationEvidence.trim(),allocationMethod});
    await apiRequest('/api/v1/eva-assisted-closing/flow/policy',{method:'POST',body:{
     requestId:crypto.randomUUID(),reason:allocationReason.trim(),enabled:policy?.enabled??false,
     revision:policy?.revision,discoverBindings:policy?.discover_bindings??true,
@@ -62,7 +64,7 @@ export default function EvaClosingFlow(){
   {data?.canConfigure?<details><summary>Responsabilidade e ativação da rotina</summary><p>{data.policy?.enabled?'Ativa':'Pausada'} · a rotina usa a conta responsável da organização e mantém os limites existentes. Novos vínculos privados exigem revisão inicial.</p><label>Justificativa<textarea value={reason} maxLength={1000} onChange={e=>setReason(e.target.value)}/></label><Button disabled={busy||reason.trim().length<20} onClick={()=>void toggle()}>{data.policy?.enabled?'Pausar orquestração':'Ativar orquestração documental'}</Button></details>:null}
   {data?.canConfigure?<details onToggle={e=>{if(e.currentTarget.open&&!financialBindings)void loadFinancialBindings().catch(()=>setError('Não foi possível consultar os vínculos financeiros.'));}}>
    <summary>Alocação automática dos custos CCEE</summary>
-   <p>Registre a regra somente se a fonte comprovar que as rubricas do agente pertencem integralmente à unidade selecionada. Valores compartilhados seguem para conferência.</p>
+   <p>Selecione a atribuição integral para uma rubrica exclusiva da unidade. Para um valor consolidado, a EVA prepara parcelas iguais para as unidades ativas da empresa com representação DRI confirmada para o mesmo agente. Se faltar vínculo ou houver custo conflitante, a competência segue para conferência.</p>
    {financialBindings?.length===0?<p>Nenhum vínculo DRI aprovado disponível.</p>:null}
    {financialBindings?.length?<form onSubmit={e=>{e.preventDefault();void saveAllocation();}} style={{display:'grid',gap:8,maxWidth:680}}>
     <label>Vínculo DRI aprovado <select value={financialBindingId} disabled={busy} onChange={e=>selectFinancialBinding(e.target.value)} required>
@@ -73,6 +75,10 @@ export default function EvaClosingFlow(){
      <legend>Rubricas autorizadas</legend>
      {(Object.keys(financialRubrics) as FinancialRubric[]).map(rubric=><label key={rubric} style={{display:'block'}}><input type='checkbox' checked={rubrics.includes(rubric)} onChange={e=>setRubrics(e.target.checked?[...rubrics,rubric]:rubrics.filter(value=>value!==rubric))}/>{financialRubrics[rubric]}</label>)}
     </fieldset>:null}
+    <label>Método de alocação <select value={allocationMethod} disabled={busy||!financialBindingId} onChange={e=>setAllocationMethod(e.target.value==='EQUAL_SPLIT'?'EQUAL_SPLIT':'UNIT')}>
+     <option value='UNIT'>Integral na unidade</option>
+     <option value='EQUAL_SPLIT'>Partes iguais entre as unidades da empresa</option>
+    </select></label>
     <label>Referência da evidência de alocação<textarea value={allocationEvidence} maxLength={550} disabled={busy||!financialBindingId} onChange={e=>setAllocationEvidence(e.target.value)}/></label>
     <label>Justificativa da alteração<textarea value={allocationReason} maxLength={1000} disabled={busy||!financialBindingId} onChange={e=>setAllocationReason(e.target.value)}/></label>
     <label><input type='checkbox' checked={allocationConfirmed} disabled={busy||!financialBindingId} onChange={e=>setAllocationConfirmed(e.target.checked)}/>Confirmo a alteração da regra para esta unidade.</label>

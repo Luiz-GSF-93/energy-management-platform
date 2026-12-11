@@ -10,7 +10,7 @@ describe('EVA operational worker receipts',()=>{
   const context:any={run,policy:{organization_id:'org_default',prepare_sources:false,calendar_rules:[]},document,unit:{id:'unit',organization_id:'org_default',customer_id:'customer'},binding:null,discovery:{state:'REPRESENTATION_PENDING'},delegate:{userId:'actor',role:'admin_org',roleId:'role',permissions:[]}};
   const row=(id='saved')=>({id,organization_id:run.organization_id,customer_id:run.customer_id,consumer_unit_id:run.consumer_unit_id,month:run.month,state:'INCOMPLETE',report:{scope:{kind:'UNIT'},unitIds:['unit'],units:[{id:'unit',documentId:document.id,sourceHash:document.fileHash}],approvalEligible:false}});
   const finishes:any[]=[],rpc=jest.fn(async(_name,b):Promise<any>=>{if(b.p_action==='claim')return{data:{run}};if(b.p_action==='context')return{data:context};if(b.p_action==='finish')finishes.push(b.p_body);return{data:{}}});
-  const closing={prepare:jest.fn(async(b)=>({row:row(b.requestId)})),history:jest.fn(async()=>({rows:[]}))},ccee={applyCalendar:jest.fn(async()=>({id:'task'}))},costs={prepare:jest.fn()};
+  const closing={prepare:jest.fn(async(b)=>({row:row(b.requestId)})),history:jest.fn(async()=>({rows:[]}))},ccee={applyCalendar:jest.fn(async()=>({id:'task'}))},costs={prepare:jest.fn(),prepareEqualSplit:jest.fn()};
   const autofill={history:jest.fn(),closingSnapshot:jest.fn()};
   const service=new EvaOperationalFlowService({getClient:()=>({rpc})} as any,closing as any,ccee as any,costs as any,autofill as any);
   return{service,context,run,document,closing,ccee,costs,rpc,finishes,row,autofill};
@@ -59,6 +59,24 @@ describe('EVA operational worker receipts',()=>{
   expect(f.costs.prepare).not.toHaveBeenCalled();
   expect(f.closing.prepare).toHaveBeenCalledTimes(1);
   expect(f.finishes.at(-1).result.notice).toContain(incomplete?'todos os resultados locais':'requer conferência');
+ });
+ it('routes a consolidated rubric only to the atomic equal-share preparation',async()=>{
+  const f=withCcee(false,true,true);
+  f.context.policy.financial_rules[0].allocationMethod='EQUAL_SPLIT';
+  f.costs.prepareEqualSplit.mockResolvedValue({allocated:true,unitCount:2});
+  await f.service.runOnce();
+  expect(f.costs.prepareEqualSplit).toHaveBeenCalledWith(expect.anything(),'detail',f.run.month,'b'.repeat(64));
+  expect(f.costs.prepare).not.toHaveBeenCalled();
+  expect(f.closing.prepare).toHaveBeenCalledTimes(1);
+ });
+ it('continues documentary preparation if one recipient unit lacks authorization',async()=>{
+  const f=withCcee(false,true,true);
+  f.context.policy.financial_rules[0].allocationMethod='EQUAL_SPLIT';
+  f.costs.prepareEqualSplit.mockRejectedValue(new ConflictException());
+  await f.service.runOnce();
+  expect(f.costs.prepare).not.toHaveBeenCalled();
+  expect(f.closing.prepare).toHaveBeenCalledTimes(1);
+  expect(f.finishes.at(-1).result.notice).toContain('requer conferência');
  });
  it('preserves existing costs and continues the proposal after a known conflict',async()=>{
   const f=withCcee();
