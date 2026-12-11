@@ -13,17 +13,49 @@ const {default:Wizard,bindingPrefill}=require('../app/backoffice/ccee-data/Bindi
 const root=createRoot(document.getElementById('root')),unit='11111111-1111-4111-8111-111111111111';
 const setValue=async(el,value)=>act(async()=>{const proto=el.tagName==='SELECT'?dom.window.HTMLSelectElement.prototype:dom.window.HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));});
 const click=async text=>act(async()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent===text);assert(b,text);b.click();});
-const input=label=>[...document.querySelectorAll('label')].find(e=>e.textContent.startsWith(label))?.querySelector('input');
+const input=label=>[...document.querySelectorAll('label')].find(e=>e.textContent.trimStart().startsWith(label))?.querySelector('input');
 (async()=>{try{
  const ctx={organizationId:'org',customer:{id:'customer',name:'Synthetic client',document:'11.222.333/0001-81'},unit:{id:unit,name:'Synthetic unit',installation:'UC_77',address:'Registered address'},previousBinding:null,discovery:{participant:{agentCode:'987',taxId:'11222333000181',validFrom:'2020-01-01'},reason:'Participant confirmed',updatedAt:'2026-11-09T10:00:00Z'}};
  assert.equal(bindingPrefill(ctx).validFrom,'','A participant adhesion date must not become a representation grant date');
- api=async(path,o)=>path.startsWith('/api/v1/consumer-units')?[{id:unit,name:'Synthetic unit',customer_id:'customer'}]:o?.method==='POST'?{organizationId:'org',unitId:unit,agentCode:'987',profiles:[{code:'123',principal:true,name:'Provider profile'}],points:[{code:'POINT_1',name:'Provider point',meters:['METER_1']}],hashes:['a'.repeat(64)],retrievedAt:'2026-11-09T10:00:00Z',selectedProfileCode:'123'}:ctx;
+ api=async(path,o)=>path.startsWith('/api/v1/consumer-units')?[{id:unit,name:'Synthetic unit',customer_id:'customer'}]:o?.method==='POST'?{organizationId:'org',unitId:unit,agentCode:'987',profiles:[{code:'123',principal:true,name:'Provider profile'},{code:'456',principal:false,name:'Other profile'}],points:[{code:'POINT_1',name:'Provider point',meters:['METER_1']}],hashes:['a'.repeat(64)],retrievedAt:'2026-11-09T10:00:00Z',selectedProfileCode:'123'}:ctx;
  await act(async()=>root.render(React.createElement(Wizard,{organizationId:'org',customers:[{id:'customer',company_name:'Synthetic client'}],driEnabled:true,initialCustomer:'customer',initialUnit:unit,onSaved:async()=>{throw Error('No grant expected');}})));
  assert(document.body.textContent.includes('UC_77'));assert(document.body.textContent.includes('Registered address'));assert.equal(input('Código do ponto de medição').value,'');
  await click('Buscar dados na API CCEE');
  assert.equal(input('Código do perfil do cliente').value,'123');assert.equal(input('Código do ponto de medição').value,'POINT_1');assert.equal(input('Código do medidor').value,'METER_1');
  assert.equal(input('Representação válida a partir de').value,'');assert.equal(input('CNPJ do agente').value,'11222333000181');
  const post=calls.find(c=>c[1]?.method==='POST');assert.equal(post[1].body.profileCode,undefined);assert(!('organizationId'in post[1].body));assert(!calls.some(c=>c[0]==='/api/v1/ccee-data/bindings'),'Discovery does not save or approve a binding');
+ await click('Buscar dados na API CCEE');
+ assert.equal(calls.filter(c=>c[0].endsWith('/discover')).length,1,'Repeated lookup reuses the result for this unit');
+ const evidence=document.querySelector('textarea');
+ const evidenceBefore=evidence.value;
+ api=async(path,o)=>{
+  if(path.endsWith('/discover'))throw Error('Limite de consultas atingido. As fontes anteriores foram preservadas.');
+  if(path==='/api/v1/ccee-data/bindings')return {organization_id:'org',customer_id:'customer',consumer_unit_id:unit,revision:5,status:'DRAFT'};
+  return ctx;
+ };
+ // Select an alternative profile whose point lookup is throttled.
+ const selected=[...document.querySelectorAll('select')].find(x=>[...x.options].some(o=>o.value==='456'));
+ assert(selected,'The lookup exposes the alternate provider profile');
+ await setValue(selected,'456');
+ assert.equal(input('Código do perfil do cliente').value,'123');
+ assert.equal(input('Código do ponto de medição').value,'POINT_1');
+ assert.equal(evidence.value,evidenceBefore);
+ assert.match(document.body.textContent,/salvar a revisão sem repetir a busca/);
+ await act(async()=>{input('Resultados contábeis DRI do agente').click();[...document.querySelectorAll('label')].find(l=>l.textContent.includes('Conferi que o ponto corresponde')).querySelector('input').click();});
+ // Simulate a date committed by the browser but not yet reflected in React.
+ document.querySelector('[name=validFrom]').value='2026-02-01';
+ await setValue(document.querySelector('[name=reason]'),'Revisão para aprovação independente.');
+ document.querySelector('[name=validFrom]').value='2026-02-01';
+ await click('Salvar vínculo para revisão');
+ const saved=calls.filter(c=>c[0]==='/api/v1/ccee-data/bindings');
+ assert.equal(saved.length,1);
+ assert.equal(saved[0][1].body.validFrom,'2026-02-01');
+ assert.equal(saved[0][1].body.measurementPoint,'POINT_1');
+ assert.equal(saved[0][1].body.evidenceReference,evidenceBefore);
+ assert.match(document.body.textContent,/Revisão 5 salva para aprovação/);
+ assert.doesNotMatch(document.body.textContent,/Limite de consultas atingido/);
+ await click('Salvar vínculo para revisão');
+ assert.equal(calls.filter(c=>c[0]==='/api/v1/ccee-data/bindings').length,1,'A second click does not create another revision');
  const row={id:'job',kind:'DRI_EVENTS',state:'SUCCEEDED',month:'2026-10-01',created_at:'2026-11-09T10:00:00Z',result:{data:{sourceHash:'b'.repeat(64),rows:[{code:'event',eventKey:'event-key',name:'Pr&#201;via &lt;script&gt;unsafe&lt;/script&gt;',month:'2026-10'}]}}};
  api=async path=>({organizationId:'org',...(path.includes('/jobs/')?{job:row}:{jobs:[row]})});calls=[];
  await act(async()=>root.render(React.createElement(Dri,{organizationId:'org',enabled:true,canManage:true,bindings:[{id:'binding',status:'APPROVED',service_scope:['DRI_READ'],profile_code:'123',dri_agent_code:'987',customer_name:'Synthetic client',unit_name:'Synthetic unit'}]})));
