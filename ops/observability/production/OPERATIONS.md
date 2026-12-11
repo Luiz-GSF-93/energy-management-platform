@@ -33,6 +33,24 @@ organization setting in SQLite. CI also rehearses volumes, privilege drop,
 export failure and privacy canaries. These are not representative financial/OCR
 load tests or proof of a measured SLO. Keep the 24–72 hour BETA observation window.
 
+## Portal login incident
+
+The API exports the results of its existing minute-based Supabase readiness check.
+`energyos_database_readiness` and `energyos_auth_readiness` report `1` for ready,
+`0` for a failed probe and `2` when the monitor could not obtain a result. No
+additional login, database probe or customer data is sent. Prometheus raises
+separate critical alerts after two minutes of database or Auth probe failures,
+and a warning after three minutes of unknown or missing API readiness data.
+
+1. Compare the public API liveness and readiness checks with the Grafana alerts
+   and record the failure window in UTC. Readiness checks dependency reachability.
+2. Correlate Supabase Auth and REST gateway errors with Postgres logs and the peak
+   database CPU, disk latency, connections and locks in the same window. Capture
+   evidence before restarting if it can be collected without delaying recovery.
+3. Confirm both dependencies recover, verify login with an authorized portal
+   account, and check that a published page loads. Compare recurrence against the
+   recorded window and retain provider evidence for any unresolved origin failure.
+
 ## Resources and rollback
 
 Keep one replica and the memory/CPU limits recorded in the inventory. Retain

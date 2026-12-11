@@ -68,4 +68,18 @@ describe('isolated bounded metrics export',()=>{
   const body=encodeRuntimeMetrics({...sample,cpuPercent:NaN,eventLoop:{p95Ms:null,p99Ms:Infinity,maxMs:-1}},'synthetic-instance');
   expect(body).not.toContain('energyos_runtime_cpu_percent');expect(body).not.toContain('energyos_event_loop');
  });
+ it('exports only the API readiness states and distinguishes failure from an unknown result',()=>{
+  const readinessMetrics=(input:Parameters<typeof encodeRuntimeMetrics>[0])=>
+   JSON.parse(encodeRuntimeMetrics(input,'synthetic-instance')).resourceMetrics[0].scopeMetrics[0].metrics
+    .filter((metric:any)=>metric.name.endsWith('_readiness'))
+    .map((metric:any)=>[metric.name,metric.gauge.dataPoints[0].asDouble]);
+  const readiness={database:true,auth:false};
+  expect(readinessMetrics({...sample,readiness})).toEqual([]);
+  expect(readinessMetrics({...sample,role:'API',readiness})).toEqual([
+   ['energyos_database_readiness',1],['energyos_auth_readiness',0],
+  ]);
+  expect(readinessMetrics({...sample,role:'API'})).toEqual([
+   ['energyos_database_readiness',2],['energyos_auth_readiness',2],
+  ]);
+ });
 });

@@ -62,18 +62,20 @@ export class RuntimeObservabilityService implements OnModuleInit,OnModuleDestroy
     cpuBasis:'one_core_100_percent',rssBytes:memory.rss,heapUsedBytes:memory.heapUsed,
     heapTotalBytes:memory.heapTotal,externalBytes:memory.external,eventLoop,polling:evaPollingMetrics(),stages:snapshotEvaStages()};
    this.safeLog(JSON.stringify({...sample,exporter:this.exporter?.status()}));
-   // Synchronous admission only. Network completion is never awaited by EVA or dependency probes.
-   this.exporter?.send(sample);
+   let readiness:{database:boolean;auth:boolean}|undefined;
    // The private worker does not probe Auth; API and combined services use the existing cached probes.
    if(this.role!=='EVA_WORKER'){
     let timeout:ReturnType<typeof setTimeout>|undefined;
     try{
      const result=await Promise.race([this.db.readiness(),new Promise<undefined>(resolve=>{timeout=setTimeout(()=>resolve(undefined),4000);timeout.unref();})]);
+     readiness=result;
      if(!this.stopped)this.safeLog(JSON.stringify({event:'ENERGYOS_DEPENDENCY_SAMPLE',schemaVersion:1,role:this.role,
       database:result?(result.database?'up':'down'):'unknown',auth:result?(result.auth?'up':'down'):'unknown'}));
     }catch{if(!this.stopped)this.safeLog('ENERGYOS_DEPENDENCY_SAMPLE_UNAVAILABLE');}
     finally{if(timeout)clearTimeout(timeout);}
    }
+   // Export a single bounded sample. Background and business requests never await telemetry.
+   if(!this.stopped)this.exporter?.send({...sample,readiness});
   }catch{if(!this.stopped)this.safeLog('ENERGYOS_RUNTIME_SAMPLE_UNAVAILABLE');}
   finally{this.busy=false;}
  }
