@@ -18,7 +18,7 @@ export function evaPublication(row:any,org:string,period:{from:string;to:string;
  for(const k of Object.keys(values))if(units.reduce((s:bigint,u:any)=>s+cents(u[k],k==='savingsAfterFees'),0n)!==cents(values[k],k==='savingsAfterFees'))fail();
  const financial={status:'AVAILABLE',...values,savingsBeforeFees:feeMoney(cents(values.acr)-cents(values.aclBeforeFees)),units};
  const reservations=p.estimated?['Comparação estimada aprovada pela equipe de gestão. Utiliza as hipóteses e referências consideradas no fechamento. Consulte a equipe para esclarecimentos.']:[];
- const publication={meta:{id:row.id,customerId:p.customerId,month:p.month,version:p.version,payloadHash:row.sourceHash,publishedAt:new Date(row.publishedAt).toISOString(),publicationNote:'Resultado aprovado e disponibilizado pela equipe de gestão.',status:row.state==='WITHDRAWN'?'WITHDRAWN':'PUBLISHED',origin:'EVA_APPROVED',closingId:row.closingId},financial,customerName:p.customerName,reservations,preparations:{}};
+ const publication={meta:{id:row.id,customerId:p.customerId,month:p.month,version:p.version,payloadHash:row.sourceHash,publishedAt:new Date(row.publishedAt).toISOString(),publicationNote:'Resultado aprovado e disponibilizado pela equipe de gestão.',status:row.state==='WITHDRAWN'?'WITHDRAWN':'PUBLISHED',origin:'EVA_APPROVED',closingId:row.closingId,estimated:p.estimated},financial,customerName:p.customerName,reservations,preparations:{}};
  publishedFinancialSummary(org,period,[publication]);return publication;
 }
 export function latestPublications(publications:any[]){
