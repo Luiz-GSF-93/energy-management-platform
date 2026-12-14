@@ -18,7 +18,7 @@ import AccountSettings from './AccountSettings';
 import {Alert,Button} from './ui';
 import styles from '../portal/portal.module.css';
 export const portalNavigation=[
- {id:'financeiro',label:'Resultados e economia',module:'reports',icon:LayoutDashboard},
+ {id:'financeiro',label:'Financeiro',module:'reports',icon:LayoutDashboard},
  {id:'precos',label:'Preços da energia',module:'energy_prices',icon:TrendingUp},
  {id:'adesao',label:'Adesão ACL',module:'acl',icon:FileSignature},
  {id:'documentos',label:'Documentos',module:'documents',icon:Files},

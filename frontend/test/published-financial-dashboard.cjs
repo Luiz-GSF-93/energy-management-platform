@@ -25,5 +25,17 @@ const submit=()=>act(async()=>document.querySelector('form').dispatchEvent(new E
  api=async p=>response(p,'org',false);await submit();ok(text().includes('Nenhuma apuração publicada')&&!text().includes('R$ 0,00'),'no publications stays unavailable');ok(button('Imprimir / salvar PDF').disabled&&button('Exportar CSV para Excel').disabled,'empty report cannot export');
  api=async p=>response(p,'foreign');await submit();ok(text().includes('escopo da consulta mudou')&&!text().includes('4.201,21'),'foreign scope rejected');
  let release;api=p=>new Promise(resolve=>release=()=>resolve(response(p)));await submit();const oldRelease=release;api=async p=>response(p,'other',false);await act(async()=>root.render(React.createElement(Panel,{key:'other',organizationId:'other',organizationName:'Outra'})));await act(async()=>oldRelease());ok(!text().includes('Cenourão')&&!text().includes('4.201,21'),'late response after organization change discarded');
+ api=async p=>({...response(p),customerId:'customer',audience:'client',breakeven:[
+  {customerId:'customer',unitId:'u',unitName:'Bonfim',referenceBrlMwh:'390.04',comparableMonths:1,months:[{month:'2026-01'}]},
+  {customerId:'foreign',unitId:'u',unitName:'Unidade fora do acesso',referenceBrlMwh:'998.00',comparableMonths:1,months:[{month:'2026-01'}]},
+ ]});
+ await act(async()=>root.render(React.createElement(Panel,{key:'client',audience:'client',previewCustomerId:'customer',organizationId:'org',organizationName:'Expert'})));
+ const card=document.querySelector('[aria-label="Ponto de equilíbrio da compra de energia"]');
+ const comparison=[...document.querySelectorAll('h4')].find(heading=>heading.textContent==='Comparativo mensal');
+ ok(card?.textContent.includes('390,04/MWh')&&!card.textContent.includes('998,00'),'client sees only the published unit reference');
+ ok(card.compareDocumentPosition(comparison)&dom.window.Node.DOCUMENT_POSITION_FOLLOWING,'breakeven comes before the detailed comparison');
+ api=async p=>({...response(p,'org',false),customerId:'customer',audience:'client'});
+ await act(async()=>root.render(React.createElement(Panel,{key:'client-empty',audience:'client',previewCustomerId:'customer',organizationId:'org',organizationName:'Expert'})));
+ ok(text().includes('Sem base publicada para calcular o breakeven'),'breakeven remains visible when the period has no basis');
  ok(calls.every(([,o])=>o.cache==='no-store'),'private publication reads bypass browser fetch cache');console.log(checks+' published financial dashboard checks passed');
 }finally{await act(async()=>root.unmount());dom.window.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
