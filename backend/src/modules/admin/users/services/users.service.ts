@@ -10,7 +10,9 @@ import {
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
+  Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { randomUUID,createHash } from 'crypto';
 import { AuditService } from '../../../../common/services/audit.service';
@@ -63,10 +65,74 @@ export interface OrganizationUserView {
 import { InviteUserDto } from '../dto/invite-user.dto';
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+  private readonly resendingInvites = new Set<string>();
+
   constructor(
     private supabaseService: SupabaseService,
     private auditService: AuditService,
   ) {}
+
+  async authenticationStatus(organizationId: string) {
+    const { data, error } = await this.supabaseService.getClient().rpc(
+      'organization_user_auth_status', { p_organization: organizationId },
+    );
+    if (error || !Array.isArray(data)) {
+      throw new ServiceUnavailableException('Não foi possível consultar os acessos e convites.');
+    }
+    return data;
+  }
+
+  async resendInvite(userId: string, tenant: TenantContext) {
+    const member = await this.findOne(userId, tenant.organizationId);
+    if (member.membershipStatus !== 'active') {
+      throw new ConflictException('O vínculo precisa estar ativo para reenviar o convite.');
+    }
+    try {
+      await this.assertAssignable(member.role.id, tenant.organizationId, tenant.permissions,
+        tenant.accessMode === 'platform_operation');
+    } catch (error) {
+      if (error instanceof BadRequestException) {
+        throw new ForbiddenException('Você não pode reenviar convites para este perfil.');
+      }
+      throw error;
+    }
+    if (this.resendingInvites.has(userId)) {
+      throw new ConflictException('Já existe um reenvio em andamento para este usuário.');
+    }
+    this.resendingInvites.add(userId);
+    try {
+      const auth = this.supabaseService.createAuthClient();
+      const { data, error } = await auth.auth.admin.getUserById(userId);
+      const identity = data?.user;
+      const email = member.email.trim().toLowerCase();
+      if (error || identity?.id !== userId || identity.email?.trim().toLowerCase() !== email) {
+        throw new ConflictException('O e-mail precisa ser conferido no cadastro antes do reenvio.');
+      }
+      if (!identity.invited_at || identity.email_confirmed_at || identity.last_sign_in_at ||
+          (identity.banned_until && Date.parse(identity.banned_until) > Date.now())) {
+        throw new ConflictException('O reenvio está disponível somente para convites pendentes de contas habilitadas.');
+      }
+      const latest = Math.max(Date.parse(identity.invited_at), Date.parse(identity.confirmation_sent_at || identity.invited_at));
+      if (Date.now() - latest < 60_000) {
+        throw new ConflictException('Aguarde um minuto após o envio anterior para reenviar o convite.');
+      }
+      const redirectTo = new URL('/auth/accept-invite',
+        process.env.FRONTEND_URL || process.env.CORS_ORIGIN || 'https://app.expertenergy.com.br').toString();
+      const result = await auth.auth.admin.inviteUserByEmail(email, { redirectTo });
+      if (result.error?.status === 429) {
+        throw new ConflictException('O serviço de e-mail limitou os reenvios. Aguarde antes de tentar novamente.');
+      }
+      if (result.error || result.data?.user?.id !== userId) {
+        throw new ServiceUnavailableException('O serviço de autenticação não confirmou o reenvio. Atualize os dados antes de tentar novamente.');
+      }
+      this.logger.log(JSON.stringify({ event: 'organization_user_invite_resent',
+        actorUserId: tenant.userId, organizationId: tenant.organizationId, targetUserId: userId }));
+      return { message: 'Reenvio aceito pelo serviço de autenticação. Oriente o usuário a abrir o e-mail mais recente.' };
+    } finally {
+      this.resendingInvites.delete(userId);
+    }
+  }
 
   async findAll(organizationId: string): Promise<OrganizationUserView[]> {
     const client = this.supabaseService.getClient();

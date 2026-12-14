@@ -34,3 +34,15 @@ export function getUser(
     `/api/v1/admin/users/${encodeURIComponent(userId)}`,
   );
 }
+
+export interface OrganizationUserAuthentication {
+  userId: string;
+  invitedAt: string | null;
+  confirmedAt: string | null;
+  lastSignInAt: string | null;
+  state: 'PENDING' | 'CONFIRMED' | 'UNCONFIRMED' | 'BLOCKED' | 'UNAVAILABLE';
+}
+
+export function getUserAuthentication(): Promise<OrganizationUserAuthentication[]> {
+  return apiRequest<OrganizationUserAuthentication[]>('/api/v1/admin/users/authentication-status', { cache: 'no-store' });
+}
