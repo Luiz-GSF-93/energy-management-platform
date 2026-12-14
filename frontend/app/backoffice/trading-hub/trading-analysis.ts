@@ -12,7 +12,7 @@ export function observations(rows:TradingRow[],receivedIds:Set<string>):Observat
  const expanded:TradingRow[]=[];const expandedIds=new Set<string>();
  for(const p of rows){if(p.kind!=='proposal'||p.data.proposalVersion!==3){expanded.push(p);continue;}const o=rows.find(o=>o.id===p.parent_id&&o.kind==='opportunity');if(!o||o.data.supplyVersion!==3)continue;
   for(const u of p.data.unitOffers??[])for(const period of o.data.supplyPeriods??[]){const price=u.periodPrices?.find((r:any)=>r.year===period.year)?.priceBrlMwh;if(!(price>0))continue;const scope=u.unitId+':'+period.year,opId=o.id+':'+scope,id=p.id+':'+scope;
-   expanded.push({...o,id:opId,data:{...o.data,title:o.data.title+' · '+(o.data.unitSnapshots?.find((v:any)=>v.id===u.unitId)?.name??'Unidade')+' · '+period.year,startMonth:period.startDate.slice(0,7),months:period.months}});
+   expanded.push({...o,id:opId,data:{...o.data,unitId:u.unitId,title:o.data.title+' · '+(o.data.unitSnapshots?.find((v:any)=>v.id===u.unitId)?.name??'Unidade')+' · '+period.year,startMonth:period.startDate.slice(0,7),months:period.months}});
    expanded.push({...p,id,parent_id:opId,data:{...p.data,...u,priceBrlMwh:price}});if(receivedIds.has(p.id))expandedIds.add(id);
   }
  }

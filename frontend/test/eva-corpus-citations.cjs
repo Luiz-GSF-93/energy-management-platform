@@ -9,6 +9,7 @@ Module._load=function(n,p,m){
  if(n.endsWith('.module.css'))return {};
  if(n==='./BotEnergyAvatar')return {__esModule:true,default:()=>React.createElement('span')};
  if(n==='@/app/providers')return {useAuth:()=>({context:{scope:'organization',user:{id:'actor'},currentOrganization:{id:org}},hasPermission:()=>true})};
+ if(n==='@/app/providers/UserEnvironmentProvider')return {useUserEnvironment:()=>({account:null})};
  if(n==='@/app/lib/api')return {apiRequest:async()=>({state:'READY',answer:'Regra com fonte conferida.',evidence:[{id:'regulation-1',label:'Norma',value:'Regra e exceção',source:'CCEE'}],officialSources:[official,{...official,id:'invalid',url:'javascript:alert(1)'}]})};
  if(n==='@/app/components/ui')return Object.assign({},...['Button','Alert','Card'].map(x=>require('../app/components/ui/'+x+'.tsx')));
  return original.call(this,n,p,m);

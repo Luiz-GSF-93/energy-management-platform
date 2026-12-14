@@ -1,7 +1,7 @@
 import {EnergyPriceService} from '../energy-prices/energy-price.service';
-import {consumptionSummary,contractSummary,pldSummary,portalQuestion,savingsSummary,wasteSummary} from './portal-report-answers';
+import {consumptionSummary,contractSummary,definitionSummary,economicSummary,forecastSummary,pldSummary,portalQuestion,savingsSummary,usageSummary,wasteSummary} from './portal-report-answers';
 import {resolvePortalUnits} from '../../common/services/portal-selected-units';
-import {publishedUsage} from '../portal-workspace/portal-presentation.service';
+import {PortalPresentationService,publishedUsage} from '../portal-workspace/portal-presentation.service';
 import {validClosingMemory,closingIntent} from '../ocr/eva-closing-context';
 import {ConfigService} from '@nestjs/config';
 import {PublishedClientForecastService} from '../energy-forecast/published-client-forecast.service';
@@ -32,7 +32,7 @@ function clientQuestionPeriod(from:unknown,to:unknown,question:string){
 }
 @Injectable()
 export class BotReportsService {
- constructor(private db:SupabaseService,private reports:ReportsService,private financial:FinancialSettlementsService,private licenses:BotEnergyLicenseService,private rag:BotEnergyRagService,private ai:ReportAiService,private clientForecast:PublishedClientForecastService,private config:ConfigService,@Optional() private insights?:PortalInsightsService,@Optional() private prices?:EnergyPriceService){}
+ constructor(private db:SupabaseService,private reports:ReportsService,private financial:FinancialSettlementsService,private licenses:BotEnergyLicenseService,private rag:BotEnergyRagService,private ai:ReportAiService,private clientForecast:PublishedClientForecastService,private config:ConfigService,@Optional() private insights?:PortalInsightsService,@Optional() private prices?:EnergyPriceService,@Optional() private presentation?:PortalPresentationService){}
  private async permission(t:TenantContext,audience:'client'|'backoffice'){
   if(!t.organizationId||!t.userId||(t.scope as string)==='global'||!t.permissions?.includes(P.DOCUMENTS_REPORTS_VIEW)||!t.permissions.includes(P.INTELLIGENCE_AI_USE)||(audience==='client'?(t.role!=='consulta'||!!t.accessMode||!t.roleId):(!['operacional','gestor','admin_org'].includes(t.role)&&t.accessMode!=='platform_operation')))throw new ForbiddenException('EVA exige acesso de relatórios e IA no contexto autorizado.');
   if(!await this.licenses.available(t.organizationId))throw new ForbiddenException('EVA exige licença vigente e cota disponível.');
@@ -66,10 +66,25 @@ export class BotReportsService {
   const readPlan=()=>this.preparedPlanning(t,units);
   try{
    switch(query.metric){
+    case 'definition':
+     return reply(definitionSummary(query));
+    case 'consumption': case 'demand': {
+     const usage=await this.presentation?.usage(t,{...selection,unitIds:units});
+     const answer=usageSummary(usage?.months??[],query);
+     return answer?reply(answer):missing(query.metric==='demand'?'Ainda não há demanda medida publicada no período solicitado.':'Ainda não há consumo por posto horário publicado no período solicitado.');
+    }
+    case 'cost-kwh': case 'cost-tonne': case 'breakeven': {
+     const needsInput=query.metric==='breakeven'&&unitIds.length!==1||query.metric==='cost-tonne'&&(!query.tonnes||query.tonnes>1e9);
+     const financial=needsInput?null:await this.financial.portalFinancial({...selection,unitIds:units},t);
+     const answer=economicSummary(financial?.breakeven??[],query,unitIds.length);
+     return answer?reply(answer):missing(query.metric==='breakeven'?'Ainda não há consumo e custos publicados suficientes para calcular o ponto de equilíbrio.':'Ainda não há fechamentos publicados suficientes para esse cálculo no período solicitado.');
+    }
     case 'variation': case 'average': case 'forecast': {
      const saved:any=await readPlan();
-     const view=unitIds.length===1?saved?.currentPlanning?.find((row:any)=>row.unitId===unitIds[0])?.annualComparison:saved?.consolidatedAnnual;
-     const answer=saved?.preparedView?consumptionSummary(view,query):null;
+     const planning=unitIds.length===1?saved?.currentPlanning?.find((row:any)=>row.unitId===unitIds[0]):null;
+     const view=planning?.annualComparison??saved?.consolidatedAnnual;
+     const future=query.metric==='forecast'?forecastSummary(planning?.forecast?.future??[],query):null;
+     const answer=future??consumptionSummary(view,query);
      return answer?reply(answer):missing(query.metric==='forecast'?'Ainda não há previsão de consumo disponível nos meses solicitados.':'Ainda não há consumo apurado suficiente no comparativo para esse recorte.');
     }
     case 'pld-average': case 'pld-forecast': {
@@ -144,16 +159,18 @@ export class BotReportsService {
   if(audience==='client'){
    if(!uuid(input.unitId))throw new BadRequestException('Selecione uma unidade vinculada.');
    const selected=reportPeriod(input.from,input.to);
-   if(portalQuestion(input.question,selected)){
+   const question=portalQuestion(input.question,selected);
+   const period=clientQuestionPeriod(input.from,input.to,input.question),direct=directConsumption(input.question,period);
+   const usePreparedFirst=!question||question.metric==='forecast'&&!question.outside&&question.period.from===question.period.to;
+   const prepared:any=direct&&usePreparedFirst?await this.preparedPlanning(t,input.unitId):null;
+   const answer=direct&&prepared?.preparedView?directConsumptionAnswer(prepared.currentPlanning?.find((p:any)=>p.unitId===input.unitId)?.annualComparison,direct):null;
+   if(answer)return {...answer,context:{unitName:'Unidade selecionada',period,kind:input.kind},officialSources:[]};
+   if(question){
     const ids=await resolvePortalUnits(this.db.getClient(),t,input.unitId);
     if(!ids?.length)throw new ForbiddenException('Unidade fora do acesso autorizado.');
     const directReport=await this.portalAnswer(input,t,selected,ids);
     if(directReport)return directReport;
    }
-   const period=clientQuestionPeriod(input.from,input.to,input.question),direct=directConsumption(input.question,period);
-   const prepared:any=direct?await this.preparedPlanning(t,input.unitId):null;
-   const answer=direct&&prepared?.preparedView?directConsumptionAnswer(prepared.currentPlanning?.find((p:any)=>p.unitId===input.unitId)?.annualComparison,direct):null;
-   if(answer)return {...answer,context:{unitName:'Unidade selecionada',period,kind:input.kind},officialSources:[]};
    const data=await this.client(t,period,input.unitId);
    const approved=await this.financial.portalApprovedPublications(period,t);
    portalProof={period,signature:JSON.stringify(approved.map((p:any)=>[p.meta.id,p.meta.payloadHash,p.meta.status]))};

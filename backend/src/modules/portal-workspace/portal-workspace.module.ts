@@ -58,5 +58,5 @@ class PortalRoutingController {
  @Get() @Header('Cache-Control','no-store') read(@Tenant() t:TenantContext){return this.service.action(t,'routing');}
  @Post() save(@Tenant() t:TenantContext,@Body() b:any){return this.service.action(t,'routing',null,b);}
 }
-@Module({imports:[AdminModule,LicensesModule,OcrModule],controllers:[PortalWorkspaceController,PortalRoutingController,PortalCustomerAccessController],providers:[AutomaticExplanationWorker,AutomaticIntakeService,AutomaticIntakeWorker,PortalPresentationService,SupabaseService,DocumentsService,PortalWorkspaceService,PortalAutomationWorker,PortalNotificationsWorker,WhatsappTemplatesService],exports:[PortalWorkspaceService]})
+@Module({imports:[AdminModule,LicensesModule,OcrModule],controllers:[PortalWorkspaceController,PortalRoutingController,PortalCustomerAccessController],providers:[AutomaticExplanationWorker,AutomaticIntakeService,AutomaticIntakeWorker,PortalPresentationService,SupabaseService,DocumentsService,PortalWorkspaceService,PortalAutomationWorker,PortalNotificationsWorker,WhatsappTemplatesService],exports:[PortalWorkspaceService,PortalPresentationService]})
 export class PortalWorkspaceModule{}

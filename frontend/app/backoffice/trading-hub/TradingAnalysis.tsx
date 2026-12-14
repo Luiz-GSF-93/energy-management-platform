@@ -1,5 +1,7 @@
 'use client';
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
+import {apiRequest} from '@/app/lib/api/client';
+import {breakevenMoney,type UnitBreakeven} from '@/app/components/BreakevenCards';
 import Plot from './TradingPricePlot';
 import TradingQuoteComparison,{TradingQuoteMetrics} from '@/app/components/TradingQuoteComparison';
 import {TRADING_SCATTER_THRESHOLD,type QuotePoint} from '@/app/lib/trading-quote-comparison';
@@ -12,9 +14,28 @@ const energies:Record<string,string>={CONVENTIONAL:'Convencional',INCENTIVIZED_5
 const markets:Record<string,string>={SE_CO:'Sudeste/Centro-Oeste',S:'Sul',NE:'Nordeste',N:'Norte'};
 const statuses:Record<string,string>={RECEIVED:'Recebida',ANALYSIS:'Em análise',MANAGER_APPROVED:'Aprovada pelo gestor',CLIENT_APPROVED:'Aprovada pelo cliente',CONTRACTED:'Contratada'};
 const colors=['#0891b2','#db2777','#16a34a','#d97706','#7c3aed','#475569'];
-export default function TradingAnalysis({rows,receivedIds}:{rows:TradingRow[];receivedIds:string[]}){
+export default function TradingAnalysis({organizationId,rows,receivedIds}:{organizationId:string;rows:TradingRow[];receivedIds:string[]}){
  const [filters,setFilters]=useState({purchase:'',band:'',supplier:'',submarket:'',energy:'',from:'',to:''});
  const [axis,setAxis]=useState('received');const all=observations(rows,new Set(receivedIds)),visible=filterObservations(all,filters);
+ const [benchmarks,setBenchmarks]=useState<{organizationId:string;breakeven?:UnitBreakeven[]}|null>(null);
+ const [comparisonPage,setComparisonPage]=useState(0);
+ useEffect(()=>{
+  if(!organizationId)return;
+  const abort=new AbortController();
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'}).formatToParts(new Date());
+  const year=Number(parts.find(part=>part.type==='year')?.value),month=Number(parts.find(part=>part.type==='month')?.value);
+  const index=year*12+month-1;
+  const query=new URLSearchParams({from:monthValue(index-11),to:monthValue(index)});
+  apiRequest<{organizationId:string;breakeven?:UnitBreakeven[]}>('/api/v1/financial-settlements/published?'+query,{signal:abort.signal,cache:'no-store'})
+   .then(result=>{if(!abort.signal.aborted&&result?.organizationId===organizationId)setBenchmarks(result);})
+   .catch(()=>{if(!abort.signal.aborted)setBenchmarks({organizationId});});
+  return ()=>abort.abort();
+ },[organizationId]);
+ const reference=new Map((benchmarks&&benchmarks.organizationId===organizationId?benchmarks.breakeven??[]:[]).map(unit=>[
+  JSON.stringify([unit.customerId,unit.unitId]),unit,
+ ]));
+ const hasReference=visible.some(({opportunity})=>reference.get(JSON.stringify([opportunity.data.customerId,opportunity.data.unitId]))?.referenceBrlMwh!=null);
+ const pageSize=10,maxPage=Math.max(0,Math.ceil(visible.length/pageSize)-1),page=Math.min(comparisonPage,maxPage);
  const choice=(key:keyof typeof filters,label:string,values:Record<string,string>)=><OperationChoice label={label} value={filters[key]} onChange={v=>setFilters(f=>({...f,[key]:v}))} options={Object.entries(values).map(([value,label])=>({value,label}))} placeholder="Todos"/>;
  const points:QuotePoint[]=visible.map(r=>({
   id:r.proposal.id,quoteId:r.proposal.id.split(':')[0],supplierKey:r.supplier.id,supplier:r.supplier.data.tradeName,
@@ -37,6 +58,31 @@ export default function TradingAnalysis({rows,receivedIds}:{rows:TradingRow[];re
  <OperationChoice label="Eixo do histórico de preços" value={axis} onChange={setAxis} allowEmpty={false} options={[{value:'received',label:'Mês de recebimento'},{value:'supply',label:'Início do fornecimento'}]}/>{scatter?<TradingQuoteComparison points={points} axis={axis as 'received'|'supply'}/>:<><TradingQuoteMetrics points={points}/><div style={{overflowX:'auto'}}><Plot rows={visible} axis={axis as 'received'|'supply'}/></div></>}
  <p>Menor preço nominal observado não comprova a melhor negociação. Compare tributos, volume, vigência, flexibilidade, modulação e garantias. Janelas históricas não preveem a melhor compra futura.</p>
  {!scatter?<div style={{overflowX:'auto'}}><table className={styles.table} aria-label="Preços por compra e fornecedor"><thead><tr>{['Cotação / origem','Fornecedor','Tipo / prazo','Fornecimento','Condições','Preço R$/MWh','Variação nominal','Situação / validade'].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>{visible.map(r=><tr key={r.proposal.id}><td>{r.opportunity.data.title}<details><summary>Identificador da proposta</summary>{r.proposal.id}</details><p>{new Date(r.proposal.created_at).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'})}</p></td><td style={{overflowWrap:'anywhere'}}>{r.supplier.data.tradeName}</td><td>{purchaseLabels[r.purchase]}<p>{termLabels[r.band]} · {r.opportunity.data.months} meses</p></td><td>{monthValue(r.start)} a {monthValue(r.end)}</td><td>{markets[r.opportunity.data.submarket]} · {energies[r.proposal.data.energyType]}<p>{r.opportunity.data.averageMwhMonth} MWh/mês</p><details><summary>Conferir condições comerciais</summary><p>Flexibilidade: {r.proposal.data.flexibility??'Não informada'}</p><p>Modulação: {r.proposal.data.modulation??'Não informada'}</p><p>Garantias: {r.proposal.data.guarantees??'Não informadas'}</p><p>{r.proposal.data.conditions??'Base tributária e condições não demonstradas'}</p></details></td><td>{money(r.price)}</td><td>{r.variation===null?'Sem par equivalente':`${money(r.difference! )}/MWh · ${r.variation.toLocaleString('pt-BR',{maximumFractionDigits:2})}%`}</td><td>{expiredTradingHistory(r.proposal)?'Prazo encerrado · histórico':statuses[r.proposal.status]}<p>{r.proposal.data.validUntil??'Validade não informada'}</p></td></tr>)}</tbody></table>{!visible.length?<p>Nenhuma proposta com preço, fornecedor e vigência comprovados no recorte.</p>:null}</div>:null}
+ {visible.length&&organizationId&&!hasReference?<p>Sem breakeven disponível para as unidades das cotações exibidas.</p>:null}
+ {hasReference?<Card title="Preço da oferta × breakeven da unidade">
+  <p>Referência das competências publicadas nos últimos 12 meses. A comparação é nominal. Antes de decidir, confira tributos, volume e condições da oferta na mesma base do fechamento.</p>
+  <div style={{overflowX:'auto'}}><table className={styles.table}>
+   <thead><tr><th>Cotação</th><th>Fornecedor</th><th>Fornecimento</th><th>Preço R$/MWh</th><th>Breakeven R$/MWh</th><th>Diferença</th></tr></thead>
+   <tbody>{visible.slice(page*pageSize,(page+1)*pageSize).map(row=>{
+    const {customerId,unitId}=row.opportunity.data;
+    const unit=reference.get(JSON.stringify([customerId,unitId]));
+    const cap=unit?.referenceBrlMwh??null;
+    const difference=cap===null?null:Math.round(row.price*100-Number(cap)*100)/100;
+    return <tr key={row.proposal.id}>
+     <td>{row.opportunity.data.title}{unit?<small> · {unit.unitName}</small>:null}</td>
+     <td>{row.supplier.data.tradeName}</td><td>{monthValue(row.start)} a {monthValue(row.end)}</td>
+     <td>{breakevenMoney(row.price)}</td>
+     <td>{cap===null?'Sem referência':<>{breakevenMoney(cap)} · {unit?.comparableMonths} meses</>}</td>
+     <td>{difference===null?'—':difference===0?'No breakeven':breakevenMoney(Math.abs(difference))+(difference<0?' abaixo':' acima')}</td>
+    </tr>;
+   })}</tbody>
+  </table></div>
+  {maxPage>0?<div>
+   <button type="button" disabled={page===0} onClick={()=>setComparisonPage(page-1)}>Anterior</button>
+   <span> Página {page+1} de {maxPage+1} </span>
+   <button type="button" disabled={page===maxPage} onClick={()=>setComparisonPage(page+1)}>Próxima</button>
+  </div>:null}
+ </Card>:null}
  <p className={styles.small}>Variação = (preço atual ÷ anterior − 1) × 100, apenas para o mesmo fornecedor, cotação, modalidade e condições textuais; comparação nominal, sem ajuste tributário. Entre cotações, as condições podem diferir. Recusadas, rejeitadas e cancelamentos manuais não entram. Encerramentos automáticos por prazo permanecem identificados no histórico. Esta análise não altera o ranking financeiro nem autoriza compras.</p>
  </Card>;
 }

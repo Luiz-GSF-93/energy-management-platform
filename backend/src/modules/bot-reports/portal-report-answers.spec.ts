@@ -1,4 +1,4 @@
-import {consumptionSummary,contractSummary,pldSummary,portalQuestion,savingsSummary,wasteSummary} from './portal-report-answers';
+import {consumptionSummary,contractSummary,definitionSummary,economicSummary,forecastSummary,pldSummary,portalQuestion,savingsSummary,usageSummary,wasteSummary} from './portal-report-answers';
 
 const year={from:'2026-01',to:'2026-12'};
 const examples=[
@@ -75,3 +75,29 @@ describe('Reported customer questions grounded in Portal sources',()=>{
  });
 });
 
+
+describe('EVA operating and economic answers',()=>{
+ const match=(question:string)=>portalQuestion(question,year)!;
+ it('reads energy by time band, including zero, and measured demand in their original units',()=>{
+  const usage=[{month:'2026-10',expectedUnits:1,available:{peak:0,offPeak:55500,demand:315.7},coverage:{peak:1,offPeak:1,demand:1}}];
+  expect(usageSummary(usage,match('Qual foi consumo ponta e fora ponta do mês de outubro/2026?'))?.answer).toMatch(/0 kWh na ponta e 55\.500 kWh fora de ponta/);
+  expect(usageSummary(usage,match('Qual foi a demanda registrada em outubro de 2026?'))?.answer).toContain('315,7 kW');
+ });
+ it('explains definitions directly and does not treat a reativo charge as a measurement',()=>{
+  expect(definitionSummary(match('O que é demanda ultrapassagem e consumo reativo?')).answer).toMatch(/potência medida.*equipamentos/);
+  expect(match('Houve consumo reativo em outubro 2026?')).toMatchObject({metric:'waste',chargeKind:'REACTIVE_EXCESS'});
+ });
+ it('recognizes named future months in the selected year',()=>{
+  const question=portalQuestion('Qual a previsão de consumo para novembro e dezembro de 2026?',{from:'2026-01',to:'2026-10'})!;
+  expect(question).toMatchObject({metric:'forecast',period:{from:'2026-11',to:'2026-12'},outside:false});
+  expect(forecastSummary([{month:'2026-11',predictedKwh:'1000'},{month:'2026-12',predictedKwh:'1200'}],question)?.answer).toContain('1.200 kWh em dezembro');
+ });
+ it('uses paired cost and energy, and production explicitly provided by the client',()=>{
+  const units=[{customerId:'c',unitId:'u',unitName:'Unidade 1',comparableMonths:1,referenceBrlMwh:'200.00',months:[
+   {month:'2026-10',publicationId:'x',kwh:'25000',aclAfterFees:'10000.00',energyBudget:'5000.00'},
+  ]}];
+  expect(economicSummary(units,match('Qual preço especifico por kwh da minha empresa neste ano 2026?'),1)?.answer).toContain('R$ 0,4 por kWh');
+  expect(economicSummary(units,match('Minha empresa tem produzido 200 toneladas pro mês qual preço da energia por tonelada?'),1)?.answer).toMatch(/50,00 por tonelada/);
+  expect(economicSummary(units,match('Qual breakeven da minha unidade?'),1)?.answer).toMatch(/200,00\/MWh/);
+ });
+});
