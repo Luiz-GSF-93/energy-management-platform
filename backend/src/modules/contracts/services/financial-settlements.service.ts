@@ -79,11 +79,11 @@ export class FinancialSettlementsService {
   await this.allowed(t,P.ORGANIZATION_CONTRACTS_VIEW);const {rows,payload,first}=await this.load(groupId,t);
   return {...this.summary(first),unitIds:rows.map((row:any)=>row.consumer_unit_id),financial:payload.financial,preparations:payload.preparations,preparedBy:payload.preparedBy,captureConsistency:'SINGLE_DATABASE_STATEMENT',canManage:this.canManage(t)};
  }
- async published(input:PublishedFinancialQueryDto,t:TenantContext){
+ async published(input:PublishedFinancialQueryDto,t:TenantContext,includeTariffBasis=false){
   await this.allowed(t,P.ORGANIZATION_CONTRACTS_VIEW);
   if(!['admin_org','gestor','operacional'].includes(t.role)&&t.accessMode!=='platform_operation')throw new ForbiddenException('O painel financeiro exige acesso de Backoffice.');
   const d=await validateWriteDto(PublishedFinancialQueryDto,input);
-  return this.publishedRead(d,t);
+  return this.publishedRead(d,t,false,true,null,includeTariffBasis);
  }
  private evaEnabled(portal=false){return process.env.EVA_APPROVED_PUBLICATIONS_ENABLED==='true'&&(!portal||process.env.EVA_APPROVED_PORTAL_ENABLED==='true');}
  private async evaPublications(d:PublishedFinancialQueryDto,t:TenantContext,portal=false){
@@ -104,7 +104,7 @@ export class FinancialSettlementsService {
   if(error||!Array.isArray(data))return [];
   return data;
  }
- private async publishedRead(d:PublishedFinancialQueryDto,t:TenantContext,portal=false,includeEva=true,unitIds:string[]|null=null){
+ private async publishedRead(d:PublishedFinancialQueryDto,t:TenantContext,portal=false,includeEva=true,unitIds:string[]|null=null,includeTariffBasis=false){
   const ordinal=(m:string)=>Number(m.slice(0,4))*12+Number(m.slice(5,7));
   if(d.from>d.to||ordinal(d.to)-ordinal(d.from)>=12)throw new BadRequestException('Selecione um período de até 12 meses, em ordem crescente.');
   if(d.customerId)await this.customer(d.customerId,t);
@@ -133,8 +133,15 @@ export class FinancialSettlementsService {
   const annual=d.from.endsWith('-01')&&d.to===`${d.from.slice(0,4)}-12`;
   const preparedUnitFacts:Record<string,PreparedFinancialUnit[]>|undefined=portal&&t.portalCustomerScope&&!unitIds&&annual&&portalPreparationContext.getStore()
    ?Object.fromEntries(selected.map(p=>[p.meta.id,p.financial.units.map(({id,name,acr,aclBeforeFees,totalFees,aclAfterFees,savingsAfterFees}:PreparedFinancialUnit)=>({id,name,acr,aclBeforeFees,totalFees,aclAfterFees,savingsAfterFees}))])):undefined;
-  const components=await this.breakevenComponents(d,t,selected,portal);
-  return {...summary,charts:publicFinancialCharts(summary),breakeven:publishedBreakeven(selected,components,undefined,publications),...(preparedUnitFacts?{preparedUnitFacts}:{})};
+  const [components,tariffRows]=await Promise.all([
+   this.breakevenComponents(d,t,selected,portal),
+   includeTariffBasis&&!portal&&selected.some(p=>p.meta.origin==='EVA_APPROVED')
+    ?this.client().rpc('organization_breakeven_tariff_basis',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,
+      p_platform:t.accessMode==='platform_operation',p_from:d.from,p_to:d.to,p_customer:d.customerId??null})
+      .then((result:{error:unknown;data:unknown})=>!result.error&&Array.isArray(result.data)?result.data:[])
+    :[],
+  ]);
+  return {...summary,charts:publicFinancialCharts(summary),breakeven:publishedBreakeven(selected,components,undefined,publications,tariffRows),...(preparedUnitFacts?{preparedUnitFacts}:{})};
  }
  private async legacyReports(input:FinancialAnalyticsQueryDto,t:TenantContext){
   await this.allowed(t,P.DOCUMENTS_REPORTS_VIEW);

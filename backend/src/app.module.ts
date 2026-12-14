@@ -37,6 +37,7 @@ import { AppService } from './app.service';
 import { AuthModule } from './modules/auth/auth.module';
 import { CustomersModule } from './modules/customers/customers.module';
 import { ConsumerUnitsModule } from './modules/consumer-units/consumer-units.module';
+import { BreakevenModule } from './modules/breakeven/breakeven.module';
 import { ContractsModule } from './modules/contracts/contracts.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { AdminModule } from './modules/admin/admin.module';
@@ -65,6 +66,7 @@ import { RateLimitMiddleware } from './common/middleware/rate-limit.middleware';
     CustomersModule,
     ConsumerUnitsModule,
     ContractsModule,
+    BreakevenModule,
     DocumentsModule,
     AdminModule,
     LicensesModule,

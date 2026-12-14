@@ -37,17 +37,3 @@ export function filterObservations(rows:Observation[],f:{purchase:string;band:st
  return rows.filter(r=>(!f.purchase||r.purchase===f.purchase)&&(!f.band||r.band===f.band)&&(!f.supplier||r.supplier.id===f.supplier)&&(!f.submarket||r.opportunity.data.submarket===f.submarket)&&(!f.energy||r.proposal.data.energyType===f.energy)&&(from===null||r.end>=from)&&(to===null||r.start<=to));
 }
 
-type TradingCostBasis={
- status?:string;
- acrBrlMwh?:string|null;
- otherAclBrlMwh?:string|null;
-};
-
-export function tradingAllInComparison(basis:TradingCostBasis|undefined,offer:number){
- if(!basis?.status||!['AVAILABLE','ACL_ABOVE_ACR','NO_POSITIVE_LIMIT'].includes(basis.status))return null;
- if(basis.acrBrlMwh==null||basis.otherAclBrlMwh==null||!Number.isFinite(offer)||offer<=0)return null;
- const acr=Math.round(Number(basis.acrBrlMwh)*100),other=Math.round(Number(basis.otherAclBrlMwh)*100);
- const acl=Math.round(offer*100)+other;
- if(![acr,other,acl,acl-acr].every(Number.isSafeInteger))return null;
- return {acr:acr/100,otherAcl:other/100,acl:acl/100,difference:(acl-acr)/100};
-}
