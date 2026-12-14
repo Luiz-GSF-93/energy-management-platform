@@ -50,7 +50,7 @@ export default function DocumentedSupplierSettlement({unitId,month,onSaved,rende
    if(!live.current||scope.current!==captured)return;
    if(preview.unitId!==unitId||preview.month!==month||!preview.canPrepare||!preview.token)throw Error('A fonte da nota mudou; atualize a conferência.');
    const shortfall=preview.contractDraft?.requirements?.find((item:{code:string;message:string})=>item.code==='SUPPLIER_ENERGY_COVERAGE');
-   if(!tax&&shortfall){setError(shortfall.message+' Confira as perdas, o PROINFA ou a compra complementar antes de continuar.');return;}
+   if(!tax&&shortfall&&!allocation.customerNetting){setError(shortfall.message+' Confira as perdas, o PROINFA ou a compra complementar antes de continuar.');return;}
    sent=true;const result=await apiRequest<any>('/api/v1/calculation-autofill',{method:'POST',body:{consumerUnitId:unitId,month,manual,requestId,token:preview.token}});
    if(!live.current||scope.current!==captured)return;
    if(result.current?.unitId!==unitId||result.current?.month!==month||!['PREPARED','PARTIAL'].includes(result.run?.state))throw Error('Gravação ainda não confirmada; consulte o histórico.');
