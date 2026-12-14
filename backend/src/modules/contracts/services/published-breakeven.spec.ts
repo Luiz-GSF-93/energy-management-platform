@@ -18,6 +18,16 @@ describe('Published purchase breakeven',()=>{
   expect(publishedBreakeven([verified],[detail,detail])[0].referenceBrlMwh).toBeNull();
   expect(publishedBreakeven([verified],[detail],'other-unit')).toEqual([]);
  });
+ it('uses a scoped legacy publication without including measurements from other units',()=>{
+  const projection={...verified,meta:{...verified.meta,origin:'FINANCIAL_SETTLEMENT'},preparations:{}};
+  const preparation={measurements:{validatedVersion:{measurements:{consumptionPeak:'2000',consumptionOffPeak:'18000'}}},
+   operationalComposition:{scenarios:[{scenario:'ACL',status:'AVAILABLE',supplier:'4000.00'}]}};
+  const full={...projection,preparations:{u:preparation,other:preparation}};
+  const result=publishedBreakeven([projection],[],undefined,[full]);
+  expect(result).toHaveLength(1);
+  expect(result[0]).toMatchObject({unitId:'u',referenceBrlMwh:'300.00'});
+  expect(publishedBreakeven([projection],[],undefined,[{...full,meta:{...full.meta,payloadHash:'different'}}])[0].referenceBrlMwh).toBeNull();
+ });
  it('uses a volume-weighted aggregate and preserves a signed threshold',()=>{
   const row={month:'2026-01',publicationId:'p',aclAfterFees:'100.00'};
   expect(economicReference([{...row,kwh:'1000',energyBudget:'100.00'},{...row,kwh:'3000',energyBudget:'900.00'}]).referenceBrlMwh).toBe('250.00');

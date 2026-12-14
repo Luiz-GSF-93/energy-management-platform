@@ -134,7 +134,7 @@ export class FinancialSettlementsService {
   const preparedUnitFacts:Record<string,PreparedFinancialUnit[]>|undefined=portal&&t.portalCustomerScope&&!unitIds&&annual&&portalPreparationContext.getStore()
    ?Object.fromEntries(selected.map(p=>[p.meta.id,p.financial.units.map(({id,name,acr,aclBeforeFees,totalFees,aclAfterFees,savingsAfterFees}:PreparedFinancialUnit)=>({id,name,acr,aclBeforeFees,totalFees,aclAfterFees,savingsAfterFees}))])):undefined;
   const components=await this.breakevenComponents(d,t,selected,portal);
-  return {...summary,charts:publicFinancialCharts(summary),breakeven:publishedBreakeven(selected,components),...(preparedUnitFacts?{preparedUnitFacts}:{})};
+  return {...summary,charts:publicFinancialCharts(summary),breakeven:publishedBreakeven(selected,components,undefined,publications),...(preparedUnitFacts?{preparedUnitFacts}:{})};
  }
  private async legacyReports(input:FinancialAnalyticsQueryDto,t:TenantContext){
   await this.allowed(t,P.DOCUMENTS_REPORTS_VIEW);
@@ -182,9 +182,9 @@ export class FinancialSettlementsService {
     const expected=data.unitRows.length;
     if(new Set(scoped.map((r:any)=>r.unitId+'|'+r.month)).size!==scoped.length)throw new ConflictException('Componentes de unidade duplicados.');
     if(composition&&scoped.length===expected&&data.totals&&composition.reduce((n,p)=>n+cents(p.amount,true),0n)===cents(data.totals.aclAfterFees))data.composition=composition;
-    breakeven=publishedBreakeven(selected,scoped,unitId);
+    breakeven=publishedBreakeven(selected,scoped,unitId,legacy);
    }else{
-    breakeven=publishedBreakeven(selected,await this.breakevenComponents(period,t,selected),unitId);
+    breakeven=publishedBreakeven(selected,await this.breakevenComponents(period,t,selected),unitId,legacy);
    }
    return {data:{...data,breakeven},eva,period};
   };

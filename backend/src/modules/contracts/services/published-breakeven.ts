@@ -45,7 +45,8 @@ export function economicReference(months:EconomicMonth[]){
  return {referenceBrlMwh:feeMoney(reference),comparableMonths};
 }
 
-export function publishedBreakeven(publications:any[],components:any[],onlyUnit?:string):PublishedBreakeven[]{
+export function publishedBreakeven(publications:any[],components:any[],onlyUnit?:string,verifiedLegacy:any[]=[]):PublishedBreakeven[]{
+ const legacyById=new Map(verifiedLegacy.map(publication=>[key(publication.meta.customerId,publication.meta.id,publication.meta.payloadHash),publication.preparations]));
  const sourceByMonth=new Map<string,any>();
  for(const row of components){
   const id=key(row.customerId,row.month,row.unitId);
@@ -58,7 +59,7 @@ export function publishedBreakeven(publications:any[],components:any[],onlyUnit?
   for(const unit of publication.financial.units){
    if(onlyUnit&&unit.id!==onlyUnit)continue;
    const source=sourceByMonth.get(key(customerId,month,unit.id));
-   const prep=publication.preparations?.[unit.id];
+   const prep=publication.preparations?.[unit.id]??legacyById.get(key(customerId,id,payloadHash))?.[unit.id];
    const legacy=publication.meta.origin!=='EVA_APPROVED';
    const valid=source?.publicationId===id&&source?.sourceHash===payloadHash&&
     source?.financial?.aclAfterFees===unit.aclAfterFees&&source?.financial?.acr===unit.acr;
