@@ -13,7 +13,7 @@ const detail={
 describe('Published purchase breakeven',()=>{
  it('isolates immutable publications, competence, customer and unit',()=>{
   const other={...detail,customerId:'other',supplier:'9999.00'};
-  expect(publishedBreakeven([verified],[other,detail])[0]).toMatchObject({referenceBrlMwh:'300.00',comparableMonths:1});
+  expect(publishedBreakeven([verified],[other,detail])[0]).toMatchObject({referenceBrlMwh:'300.00',acrBrlMwh:'650.00',otherAclBrlMwh:'350.00',comparableMonths:1});
   expect(publishedBreakeven([verified],[{...detail,publicationId:'old-version'}])[0]).toMatchObject({referenceBrlMwh:null,comparableMonths:0});
   expect(publishedBreakeven([verified],[detail,detail])[0]).toMatchObject({referenceBrlMwh:null,status:'INCONSISTENT',issues:[{month:'2026-01',code:'AMBIGUOUS_SOURCE'}]});
   expect(publishedBreakeven([verified],[detail],'other-unit')).toEqual([]);
