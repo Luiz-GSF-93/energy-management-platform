@@ -14,6 +14,7 @@ export function coreLicenseInput(raw:unknown){
  const planKeys=['id','version','name','description','modules','limits','aiMonthlyMicroUsd','monthlyCents'];
  if(b.plan&&Object.prototype.hasOwnProperty.call(b.plan,'support'))planKeys.push('support');
  if(b.plan&&Object.prototype.hasOwnProperty.call(b.plan,'entitlements'))planKeys.push('entitlements');
+ if(b.plan&&Object.prototype.hasOwnProperty.call(b.plan,'tariffIntelligence'))planKeys.push('tariffIntelligence');
  const p=object(b.plan,planKeys);if(!uuid.test(p.id))throw new BadRequestException('Plano inválido.');num(p.version,1000000);text(p.name,65,2);text(p.description,2000,0);num(p.aiMonthlyMicroUsd,1000000000000,0);num(p.monthlyCents,1000000000);
  if(p.support!==undefined){const support=object(p.support,['enabled','annual_tickets','extra_ticket_cents']);if(typeof support.enabled!=='boolean')throw new BadRequestException('Atendimento do plano inválido.');num(support.annual_tickets,100000,0);num(support.extra_ticket_cents,100000000,0);if(!support.enabled&&(support.annual_tickets!==0||support.extra_ticket_cents!==0))throw new BadRequestException('Ative o atendimento para configurar sua franquia.');}
  if(p.entitlements!==undefined){const e=object(p.entitlements,['userModel','documentPeriod','minDocumentsPerUnit']);if(e.userModel!=='concurrent'||e.documentPeriod!=='LICENSE_YEAR')throw new BadRequestException('Modelo de licença inválido.');num(e.minDocumentsPerUnit,100000,20);if(p.limits?.documents<p.limits?.units*e.minDocumentsPerUnit)throw new BadRequestException('Franquia anual insuficiente por unidade.');}
@@ -22,6 +23,13 @@ export function coreLicenseInput(raw:unknown){
  const ct=object(b.contract,['offerId','contentHash','signedPdfHash','verifiedAt','environment']);if(!uuid.test(ct.offerId)||!hash.test(ct.contentHash)||!hash.test(ct.signedPdfHash)||ct.environment!=='production')throw new BadRequestException('Contrato de produção assinado é obrigatório.');instant(ct.verifiedAt);
  const pay=object(b.payment,['id','subscriptionId','customerId','status','billingType','amountCents','cycle','verifiedAt']);if(!/^pay_[A-Za-z0-9_]{1,100}$/.test(pay.id)||!/^sub_[A-Za-z0-9_]{1,100}$/.test(pay.subscriptionId)||!/^cus_[A-Za-z0-9_]{1,100}$/.test(pay.customerId)||!['CONFIRMED','RECEIVED','OVERDUE','PENDING','REFUNDED','CHARGEBACK_REQUESTED','CHARGEBACK_DISPUTE','AWAITING_CHARGEBACK_REVERSAL'].includes(pay.status)||!['MONTHLY','YEARLY'].includes(pay.cycle)||!['CREDIT_CARD','BOLETO','PIX'].includes(pay.billingType)||b.source==='site'&&pay.billingType!=='CREDIT_CARD')throw new BadRequestException('Evidência de cobrança inválida.');num(pay.amountCents,1200000000);instant(pay.verifiedAt);
  if((pay.cycle==='MONTHLY'?pay.amountCents:Math.round(pay.amountCents/12))!==p.monthlyCents)throw new BadRequestException('Preço da licença difere da cobrança contratada.');
+ if(p.tariffIntelligence!==undefined){
+  const tariff=object(p.tariffIntelligence,['licensedUnits','monthlyUnitCents']);
+  const units=num(tariff.licensedUnits,100000);
+  const cycles=pay.cycle==='YEARLY'?12:1;
+  if(tariff.monthlyUnitCents!==20900||units!==l.units||pay.amountCents<20900*units*cycles)
+   throw new BadRequestException('Preço ou número de unidades da Inteligência Tarifária divergente.');
+ }
  const bi=object(b.billing,['paidThrough','oldestUnpaidDueOn','cancelled']);day(bi.paidThrough,true);day(bi.oldestUnpaidDueOn,true);if(typeof bi.cancelled!=='boolean')throw new BadRequestException('Situação da assinatura inválida.');
  return b;
 }

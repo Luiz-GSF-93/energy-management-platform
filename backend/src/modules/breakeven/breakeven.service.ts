@@ -102,11 +102,11 @@ export class BreakevenService{
  private async entitlement(tenant:TenantContext){
   const license=await this.licenses.resolveEffectiveLicense(tenant.organizationId);
   const {data,error}=await this.db.getClient().from('tariff_intelligence_entitlements')
-   .select('license_reference, enabled, starts_on, ends_on, revision').eq('organization_id',tenant.organizationId).maybeSingle();
+   .select('license_reference, enabled, starts_on, ends_on, revision, unit_limit').eq('organization_id',tenant.organizationId).maybeSingle();
   const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
   const active=!error&&!!license&&data?.enabled===true&&data.starts_on<=day&&(!data.ends_on||data.ends_on>=day);
   return {id:'tariff_intelligence',name:'Inteligência Tarifária',capabilities:['ACR_ACL','CONTRACTING','SCENARIOS','TRADING_COMPARISON'],
-   independent:true,enabled:active,available:!error,historyAvailable:active&&license!.free_market_management===true&&tenant.permissions.includes(P.ORGANIZATION_CONTRACTS_VIEW),
+   independent:true,enabled:active,available:!error,unitLimit:active?data?.unit_limit??null:null,historyAvailable:active&&license!.free_market_management===true&&tenant.permissions.includes(P.ORGANIZATION_CONTRACTS_VIEW),
    ...(tenant.accessMode==='platform_operation'&&tenant.permissions.includes(P.ORGANIZATION_LICENSES_UPDATE)
     ?{configuration:data??null}:{})};
  }
@@ -145,6 +145,13 @@ export class BreakevenService{
   const cutoff=Math.min(first-1,current);
   const from=isoMonth(cutoff-11),to=isoMonth(cutoff);
   const ids=[...new Set(rows.map(row=>row.unitId))];
+  if (capability.unitLimit !== null) {
+   const { count, error } = await this.db.getClient().from('consumer_units').select('id',{count:'exact',head:true})
+    .eq('organization_id',tenant.organizationId).eq('status','ACTIVE');
+   if (error || typeof count !== 'number' || count > capability.unitLimit) {
+    throw new ForbiddenException('A quantidade de unidades ativas supera a capacidade contratada. Confira a licença da Inteligência Tarifária.');
+   }
+  }
   const scoped=await this.db.getClient().from('consumer_units').select('id').eq('organization_id',tenant.organizationId)
    .eq('customer_id',customerId).eq('status','ACTIVE').in('id',ids);
   if(scoped.error||!Array.isArray(scoped.data)||scoped.data.length!==ids.length){

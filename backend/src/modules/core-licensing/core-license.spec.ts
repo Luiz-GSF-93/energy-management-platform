@@ -1,5 +1,6 @@
 import {randomBytes,createHash} from 'node:crypto';
-import {coreAccessState} from './core-license-contract';
+import {CORE_LICENSE_MODULES,coreAccessState,coreLicenseInput} from './core-license-contract';
+import {CoreLicenseService} from './core-license.service';
 import {temporaryCorePassword,sealCorePassword,openCorePassword} from './core-welcome-crypto';
 import {coreWelcomeEmail} from './core-welcome-email';
 import {assertInvitePasswordSetup} from '../../common/auth/invite-password-policy';
@@ -27,4 +28,34 @@ describe('Core license onboarding boundaries',()=>{
   try{const service=new CoreWelcomeService({authorize:()=>id,rpc}as any,{}as any,{get:(k:string)=>({SALES_CORE_WELCOME_ENCRYPTION_KEY:secret,RESEND_API_KEY:'synthetic',FRONTEND_URL:'https://app.example.com',MEMBERSHIP_EMAIL_FROM:'another@example.invalid'}as any)[k]}as any);expect(await service.welcome('token',{id})).toMatchObject({state:'SENT'});expect(await service.welcome('token',{id})).toMatchObject({state:'SENT'});expect(calls).toBe(1);}finally{global.fetch=original;}
  });
 
+});
+
+describe('provisionamento comercial da Inteligência Tarifária',()=>{
+ const units=2;
+ const offer={
+  eventId:id,coreSubscriptionId:id,revision:1,source:'site',
+  customer:{legalName:'Comprador sintético',cnpj:'04252011000110',adminName:'Responsável',email:'teste@example.invalid'},
+  plan:{id,version:1,name:'Inteligência Tarifária',description:'Plano de teste',modules:Object.fromEntries(CORE_LICENSE_MODULES.map(k=>[k,false])),
+   limits:{clients:1,users:1,units,documents:40},tariffIntelligence:{licensedUnits:units,monthlyUnitCents:20900},aiMonthlyMicroUsd:0,monthlyCents:41800},
+  contract:{offerId:id,contentHash:'a'.repeat(64),signedPdfHash:'b'.repeat(64),verifiedAt:'2026-12-14T12:00:00Z',environment:'production'},
+  payment:{id:'pay_pilot',subscriptionId:'sub_pilot',customerId:'cus_pilot',status:'RECEIVED',billingType:'CREDIT_CARD',amountCents:41800,cycle:'MONTHLY',verifiedAt:'2026-12-14T12:00:00Z'},
+  billing:{paidThrough:'2027-01-14',oldestUnpaidDueOn:null,cancelled:false},
+ };
+ test('valida capacidade e valor e preserva o formato sem adicional',()=>{
+  expect(coreLicenseInput(offer).plan.tariffIntelligence).toEqual({licensedUnits:2,monthlyUnitCents:20900});
+  const {tariffIntelligence,...legacy}=offer.plan;
+  expect(coreLicenseInput({...offer,plan:legacy}).plan.tariffIntelligence).toBeUndefined();
+  expect(()=>coreLicenseInput({...offer,plan:{...offer.plan,tariffIntelligence:{...tariffIntelligence,licensedUnits:1}}})).toThrow(/divergente/);
+  expect(()=>coreLicenseInput({...offer,plan:{...offer.plan,monthlyCents:20900},payment:{...offer.payment,amountCents:20900}})).toThrow(/divergente/);
+ });
+ test('só encaminha ao RPC dedicado quando a integração deste adicional estiver habilitada',async()=>{
+  const rpc=jest.fn().mockResolvedValue({data:{organizationId:'org_default',licenseId:'existing',welcomeId:null},error:null});
+  const config:Record<string,string>={SALES_CORE_LICENSE_TOKEN:'t'.repeat(45),SALES_CORE_LICENSE_ACTOR_ID:id,SALES_CORE_LICENSES_ENABLED:'true'};
+  const service=new CoreLicenseService({getClient:()=>({rpc})}as any,{get:(k:string)=>config[k]}as any);
+  await expect(service.sync('Bearer '+config.SALES_CORE_LICENSE_TOKEN,offer)).rejects.toThrow(/adicional/);
+  expect(rpc).not.toHaveBeenCalled();
+  config.SALES_CORE_TARIFF_INTELLIGENCE_ENABLED='true';
+  await expect(service.sync('Bearer '+config.SALES_CORE_LICENSE_TOKEN,offer)).resolves.toMatchObject({licenseId:'existing',welcomeId:null});
+  expect(rpc).toHaveBeenCalledWith('core_tariff_intelligence_sync',{p_actor:id,p_body:offer});
+ });
 });
