@@ -27,11 +27,11 @@ export default function TradingAnalysis({organizationId,rows,receivedIds}:{organ
   const index=year*12+month-1;
   const query=new URLSearchParams({from:monthValue(index-11),to:monthValue(index)});
   apiRequest<{organizationId:string;breakeven?:UnitBreakeven[]}>('/api/v1/financial-settlements/published?'+query,{signal:abort.signal,cache:'no-store'})
-   .then(result=>{if(!abort.signal.aborted&&result.organizationId===organizationId)setBenchmarks(result);})
+   .then(result=>{if(!abort.signal.aborted&&result?.organizationId===organizationId)setBenchmarks(result);})
    .catch(()=>{if(!abort.signal.aborted)setBenchmarks({organizationId});});
   return ()=>abort.abort();
  },[organizationId]);
- const reference=new Map((benchmarks?.organizationId===organizationId?benchmarks.breakeven??[]:[]).map(unit=>[
+ const reference=new Map((benchmarks&&benchmarks.organizationId===organizationId?benchmarks.breakeven??[]:[]).map(unit=>[
   JSON.stringify([unit.customerId,unit.unitId]),unit,
  ]));
  const pageSize=10,maxPage=Math.max(0,Math.ceil(visible.length/pageSize)-1),page=Math.min(comparisonPage,maxPage);
