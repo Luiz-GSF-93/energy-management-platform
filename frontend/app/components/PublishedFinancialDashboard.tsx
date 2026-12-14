@@ -7,12 +7,13 @@ import ApprovedFinancialCharts,{FinancialChartMonth} from './ApprovedFinancialCh
 import PublishedClientInsights from './PublishedClientInsights';
 import Link from 'next/link';
 import {FormEvent,useEffect,useId,useRef,useState} from 'react';
+import BreakevenCards,{type UnitBreakeven} from './BreakevenCards';
 import {apiRequest} from '@/app/lib/api/client';
 import {Alert,Button,Card} from '@/app/components/ui';
 
 type Amounts={acr:string;aclBeforeFees:string;totalFees:string;aclAfterFees:string;savingsBeforeFees:string;savingsAfterFees:string;savingsPercent:string|null};
 type Publication={id:string;customerId:string;customerName:string;month:string;version:number;payloadHash:string;publishedAt:string;publicationNote:string;units:{id:string;name:string}[];reservations:string[];amounts:Amounts};
-type Data={selectionCoverage?:{expectedUnits:number;months:{month:string;coveredUnits:number;expectedUnits:number}[]};charts?:FinancialChartMonth[];organizationId:string;audience?:string;customerId?:string;period:{from:string;to:string;customerId:string|null};updatedAt:string;publicationCount:number;customerCount:number;unitMonthCount:number;totals:Amounts|null;months:{month:string;publicationCount:number;totals:Amounts|null}[];rows:Publication[];disclosure:string};
+type Data={breakeven?:UnitBreakeven[];selectionCoverage?:{expectedUnits:number;months:{month:string;coveredUnits:number;expectedUnits:number}[]};charts?:FinancialChartMonth[];organizationId:string;audience?:string;customerId?:string;period:{from:string;to:string;customerId:string|null};updatedAt:string;publicationCount:number;customerCount:number;unitMonthCount:number;totals:Amounts|null;months:{month:string;publicationCount:number;totals:Amounts|null}[];rows:Publication[];disclosure:string};
 type Filters={from:string;to:string;customerId:string};
 const labels:Record<keyof Amounts,string>={acr:'Custo ACR',aclBeforeFees:'ACL antes dos honorários',totalFees:'Honorários',aclAfterFees:'ACL com honorários',savingsBeforeFees:'Economia antes dos honorários',savingsAfterFees:'Economia após honorários',savingsPercent:'Economia / ACR'};
 // Exact decimal formatting only; all totals and percentages come from the backend.
@@ -72,6 +73,7 @@ export default function PublishedFinancialDashboard({organizationId,organization
    </>:null}
    {detailCustomer?<PublishedClientInsights key={JSON.stringify([organizationId,detailCustomer,request.from,request.to])} organizationId={organizationId} customerId={detailCustomer} from={request.from} to={request.to} financialRevision={request.revision}/>:null}
    {data&&!loading?<>
+    <BreakevenCards units={data.breakeven}/>
     <h4>Comparativo mensal</h4><div className="published-financial__table"><table><thead><tr><th>Competência</th><th>Publicações</th><th>ACR</th><th>ACL com honorários</th><th>Economia após honorários</th></tr></thead><tbody>{data.months.map(m=><tr key={m.month}><td>{m.month}</td><td>{m.publicationCount}</td><td>{m.totals?financialDisplay(m.totals.acr):'Sem publicação'}</td><td>{m.totals?financialDisplay(m.totals.aclAfterFees):'Não disponível'}</td><td>{m.totals?financialDisplay(m.totals.savingsAfterFees):'Não disponível'}</td></tr>)}</tbody></table></div>
     <h4>Publicações e ressalvas</h4><Button variant="secondary" aria-expanded={publicationsOpen} aria-controls={publicationsId} onClick={()=>setPublicationsOpen(v=>!v)}>{publicationsOpen?"Recolher publicações e ressalvas":"Mostrar publicações e ressalvas"} · {data.rows.length}</Button><div id={publicationsId} className="published-financial__publications" hidden={!publicationsOpen}>{data.rows.map(r=><article className="published-financial__publication" key={r.id}><h4>{r.customerName} · {r.month} · v{r.version} publicada</h4>{canPreview&&audience==='backoffice'?<p><Link href={'/backoffice/client-portal?customerId='+encodeURIComponent(r.customerId)}>Conferir visão do cliente</Link></p>:null}<p>Unidades: {r.units.map(u=>u.name||u.id).join(', ')}.</p><p>ACR {financialDisplay(r.amounts.acr)} · ACL com honorários {financialDisplay(r.amounts.aclAfterFees)} · economia {financialDisplay(r.amounts.savingsAfterFees)}.</p><p>Publicada em {new Date(r.publishedAt).toLocaleString('pt-BR')}. {r.publicationNote}</p><div><p><strong>Ressalvas e origem da versão</strong></p><ul>{r.reservations.map((note,i)=><li key={i}>{note}</li>)}</ul><p>Grupo: {r.id}<br/>Hash: <code>{r.payloadHash}</code></p></div></article>)}</div>
     <p className="published-financial__signature">Powered by Expert Energy</p>

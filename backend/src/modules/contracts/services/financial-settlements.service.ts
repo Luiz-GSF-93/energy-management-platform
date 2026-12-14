@@ -1,3 +1,4 @@
+import {economicReference,publishedBreakeven} from './published-breakeven';
 import {PortalPreparedService} from '../../portal-prepared/portal-prepared.service';
 import {preparedQuery} from '../../portal-prepared/portal-prepared.model';
 import {portalPreparationContext} from '../../../common/services/portal-preparation-context';
@@ -93,6 +94,16 @@ export class FinancialSettlementsService {
   if(r.data.some((row:any)=>!['PUBLISHED','WITHDRAWN'].includes(row.state)))throw new InternalServerErrorException('Estado de publicação inválido.');
   return r.data.map((row:any)=>evaPublication(row,t.organizationId,d));
  }
+ private async breakevenComponents(d:PublishedFinancialQueryDto,t:TenantContext,publications:any[],portal=false){
+  if(!publications.some(p=>p.meta.origin==='EVA_APPROVED'))return [];
+  const {data,error}=await this.client().rpc('read_eva_published_components',{
+   p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_platform:t.accessMode==='platform_operation',
+   p_portal:portal,p_from:d.from,p_to:d.to,p_customer:d.customerId??null,
+  });
+  if(error?.code==='42501')throw new ForbiddenException('Acesso aos componentes publicados indisponível.');
+  if(error||!Array.isArray(data))return [];
+  return data;
+ }
  private async publishedRead(d:PublishedFinancialQueryDto,t:TenantContext,portal=false,includeEva=true,unitIds:string[]|null=null){
   const ordinal=(m:string)=>Number(m.slice(0,4))*12+Number(m.slice(5,7));
   if(d.from>d.to||ordinal(d.to)-ordinal(d.from)>=12)throw new BadRequestException('Selecione um período de até 12 meses, em ordem crescente.');
@@ -113,7 +124,7 @@ export class FinancialSettlementsService {
   for(const row of latest.values()){
    const loaded=await this.load(row.financial_group_id,t);
    if(loaded.first.status!=='PUBLISHED'||loaded.rows.some((r:any)=>r.validation_status!=='VALIDATED'||!r.approved_at||!r.published_at||!r.published_by)||loaded.first.customer_id!==row.customer_id||loaded.first.version_number!==row.version_number||loaded.first.financial_hash!==row.financial_hash||String(loaded.first.month)!==String(row.month))throw new InternalServerErrorException('A publicação mudou durante a consulta. Atualize o painel.');
-   publications.push({meta:this.summary(loaded.first),financial:loaded.payload.financial,customerName:loaded.payload.sources.tables?.customers?.find((c:any)=>c.id===row.customer_id)?.company_name??row.customer_id,reservations:loaded.payload.reservations});
+   publications.push({meta:this.summary(loaded.first),financial:loaded.payload.financial,preparations:loaded.payload.preparations,customerName:loaded.payload.sources.tables?.customers?.find((c:any)=>c.id===row.customer_id)?.company_name??row.customer_id,reservations:loaded.payload.reservations});
   }
   const unscoped=includeEva&&this.evaEnabled(portal)?latestPublications([...publications,...await this.evaPublications(d,t,portal)]):publications;
   const visible=portal&&t.portalCustomerScope?unscoped.map(p=>portalPublicationUnits(p,t.portalCustomerScope!.units.map(u=>u.id))).filter(Boolean):unscoped;
@@ -122,7 +133,8 @@ export class FinancialSettlementsService {
   const annual=d.from.endsWith('-01')&&d.to===`${d.from.slice(0,4)}-12`;
   const preparedUnitFacts:Record<string,PreparedFinancialUnit[]>|undefined=portal&&t.portalCustomerScope&&!unitIds&&annual&&portalPreparationContext.getStore()
    ?Object.fromEntries(selected.map(p=>[p.meta.id,p.financial.units.map(({id,name,acr,aclBeforeFees,totalFees,aclAfterFees,savingsAfterFees}:PreparedFinancialUnit)=>({id,name,acr,aclBeforeFees,totalFees,aclAfterFees,savingsAfterFees}))])):undefined;
-  return {...summary,charts:publicFinancialCharts(summary),...(preparedUnitFacts?{preparedUnitFacts}:{})};
+  const components=await this.breakevenComponents(d,t,selected,portal);
+  return {...summary,charts:publicFinancialCharts(summary),breakeven:publishedBreakeven(selected,components),...(preparedUnitFacts?{preparedUnitFacts}:{})};
  }
  private async legacyReports(input:FinancialAnalyticsQueryDto,t:TenantContext){
   await this.allowed(t,P.DOCUMENTS_REPORTS_VIEW);
@@ -158,7 +170,9 @@ export class FinancialSettlementsService {
   const build=async(original:any,from:string,to:string,unitId?:string)=>{
    const period={from,to,...(d.customerId?{customerId:d.customerId}:{})},eva=await this.evaPublications(period,t),legacy=[];
    for(const row of original.publications){const p=await this.load(row.id,t);if(p.first.financial_hash!==row.payloadHash||p.first.status!=='PUBLISHED')throw new ConflictException('A publicação mudou durante a consulta.');legacy.push({meta:this.summary(p.first),financial:p.payload.financial,preparations:p.payload.preparations,customerName:row.customerName,reservations:p.payload.reservations});}
-   const data=financialAnalytics(t.organizationId,period,latestPublications([...legacy,...eva]),unitId);
+   const selected=latestPublications([...legacy,...eva]);
+   const data=financialAnalytics(t.organizationId,period,selected,unitId);
+   let breakeven;
    if(process.env.PORTAL_FINANCIAL_DETAIL_V2_ENABLED==='true'&&eva.length){
     const componentRows:any[]=[];
     const customers=[...new Set(data.publications.map((p:any)=>p.customerId))];
@@ -168,8 +182,11 @@ export class FinancialSettlementsService {
     const expected=data.unitRows.length;
     if(new Set(scoped.map((r:any)=>r.unitId+'|'+r.month)).size!==scoped.length)throw new ConflictException('Componentes de unidade duplicados.');
     if(composition&&scoped.length===expected&&data.totals&&composition.reduce((n,p)=>n+cents(p.amount,true),0n)===cents(data.totals.aclAfterFees))data.composition=composition;
+    breakeven=publishedBreakeven(selected,scoped,unitId);
+   }else{
+    breakeven=publishedBreakeven(selected,await this.breakevenComponents(period,t,selected),unitId);
    }
-   return {data,eva,period};
+   return {data:{...data,breakeven},eva,period};
   };
   const primary=await build(base.primary,d.from,d.to,d.unitId),comparison=base.comparison&&d.compareFrom&&d.compareTo?await build(base.comparison,d.compareFrom,d.compareTo,d.compareUnitId):null;
   const selected=new Set(primary.data.publications.map((p:any)=>p.id));
@@ -262,7 +279,12 @@ export class FinancialSettlementsService {
    });
    selectionCoverage=this.portalFinancialCoverage(rows,months,selectedUnits);
   }
-  return {...publicView,
+  const exposed=new Set(rows.flatMap(row=>row.units.map(({id}:{id:string})=>JSON.stringify([row.customerId,row.id,id]))));
+  const breakeven=(snapshot.breakeven??[]).flatMap(unit=>{
+   const months=unit.months.filter(month=>inPeriod(month)&&exposed.has(JSON.stringify([unit.customerId,month.publicationId,unit.unitId])));
+   return months.length?[{...unit,months,...economicReference(months)}]:[];
+  });
+  return {...publicView,breakeven,
    period:{...snapshot.period,from,to},rows,months,charts:publicFinancialCharts({months}),
    publicationCount:rows.length,customerCount:new Set(rows.map(row=>row.customerId)).size,
    unitMonthCount:rows.reduce((total,row)=>total+row.units.length,0),totals:aggregate(rows.map(row=>row.amounts)),
@@ -291,7 +313,7 @@ export class FinancialSettlementsService {
   const result=await this.publishedRead(d,t,false,this.evaEnabled(true));
   return this.clientProjection(result,input.customerId);
  }
- private clientProjection(result:ReturnType<typeof publishedFinancialSummary>,customerId:string){
+ private clientProjection(result:ReturnType<typeof publishedFinancialSummary>&{breakeven:ReturnType<typeof publishedBreakeven>},customerId:string){
   // Deliberately project published figures only; never expose OCR, captured tables or internal notes.
   return {...result,charts:publicFinancialCharts(result),audience:'client',customerId,disclosure:portalFinancialDisclosure,rows:result.rows.map(row=>({id:row.id,customerId:row.customerId,customerName:row.customerName,month:row.month,version:row.version,publishedAt:row.publishedAt,payloadHash:row.payloadHash,units:row.units,amounts:row.amounts,origin:row.origin,publicationNote:'',reservations:row.reservations.length?[row.origin==='EVA_APPROVED'?'Comparação estimada aprovada e disponibilizada pela equipe de gestão. Consulte a equipe sobre as hipóteses e referências utilizadas.':'Resultado publicado com ressalvas. Consulte sua equipe de gestão para conhecer as condições desta versão.']:[]}))};
  }

@@ -1,10 +1,11 @@
 import {decimal,monthIndex,quantity} from '../energy-forecast/consumption-forecast';
 import {questionMonths,questionRegulation,questionText} from '../ocr/bot-energy-question';
+import {economicReference,publishedDecimal,type PublishedBreakeven} from '../contracts/services/published-breakeven';
 import {planningEvidence} from './consumption-planning-evidence';
 
 type Period={from:string;to:string};
-type Metric='variation'|'average'|'forecast'|'pld-average'|'pld-forecast'|'waste'|'savings'|'contract';
-export type PortalQuestion={metric:Metric;period:Period;outside:boolean;chargeKind?:'REACTIVE_EXCESS'|'DEMAND_EXCESS'};
+type Metric='variation'|'average'|'forecast'|'pld-average'|'pld-forecast'|'waste'|'savings'|'contract'|'consumption'|'demand'|'definition'|'cost-kwh'|'cost-tonne'|'breakeven';
+export type PortalQuestion={metric:Metric;period:Period;outside:boolean;chargeKind?:'REACTIVE_EXCESS'|'DEMAND_EXCESS'; months?:string[]; tonnes?:number; definition?:{demand:boolean;reactive:boolean}};
 const names='janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro'.split(' ');
 const labels=names.map(name=>name==='marco'?'março':name);
 const monthsIn=(period:Period)=>Array.from({length:monthIndex(period.to)-monthIndex(period.from)+1},(_,i)=>{
@@ -17,15 +18,22 @@ const inPeriod=(month:string,period:Period)=>month>=period.from&&month<=period.t
 export function portalQuestion(question:string,selected:Period):PortalQuestion|null{
  const q=questionText(question);
  if(questionRegulation(question)||/\b(?:pagamento|quitacao|quitado|paguei|pagar|pago|paga)\b/.test(q))return null;
+ const definition={demand:/ultrapassagem/.test(q),reactive:/reativ/.test(q)};
  let metric:Metric;
  if(/\bpld\b/.test(q)&&/previs|projec|estim/.test(q))metric='pld-forecast';
  else if(/\bpld\b/.test(q)&&/medi[oa]/.test(q))metric='pld-average';
+ else if((definition.demand||definition.reactive)&&/\b(o que (e|significa)|qual (o )?significado|defina)\b/.test(q))metric='definition';
+ else if(/\bbreak[\s-]?even\b|ponto de equilibrio/.test(q))metric='breakeven';
+ else if(/\b(?:energia|eletricidade)\b/.test(q)&&/por ton(?:elada)?s?\b|\/t\b/.test(q)&&/preco|custo|valor/.test(q))metric='cost-tonne';
+ else if(/\bkwh\b/.test(q)&&/preco|custo|valor/.test(q)&&!/fornecedor|contratad|tarifa|liquid|sem tributo|so energia/.test(q))metric='cost-kwh';
  else if(/flexibilidade|limites? contratu|contrato.*minim|contrato.*maxim/.test(q))metric='contract';
- else if(/desperdici|reativ|ultrapassagem/.test(q)&&/registr|medi[oa]|total|valor|cobr|fatur/.test(q)&&!/por que|porque|como/.test(q))metric='waste';
+ else if(/desperdici|reativ|ultrapassagem/.test(q)&&/registr|medi[oa]|total|valor|cobr|fatur|houve|teve|consumo/.test(q)&&!/por que|porque|como/.test(q))metric='waste';
  else if(/economi/.test(q)&&/sugest|recomend|oportunidad|como melhorar|como .*economiz/.test(q))metric='savings';
- else if(/previsao de consumo|consumo previsto/.test(q)&&/restantes?|ate dezembro|resto do ano|meses?/.test(q)&&!/por que|porque|como/.test(q))metric='forecast';
+ else if(/previs\w*.*consum|consum.*(?:previst|previs|projec)|projec\w*.*consum/.test(q)&&!/por que|porque|como/.test(q))metric='forecast';
  else if(/medi[oa].*consum|consum.*medi[oa]/.test(q)&&!/por dia|diari/.test(q))metric='average';
  else if(/variac|diferenc|compar/.test(q)&&!/economi|custo|financeir|reativ|demanda|ano anterior|pld|simula|previs/.test(q))metric='variation';
+ else if(/consum/.test(q)&&/\bponta\b/.test(q)&&!/variac|compar|contrat|tarifa|reativ|preco|custo/.test(q))metric='consumption';
+ else if(/demanda/.test(q)&&/registr|medi[ad]|aferid|verific/.test(q)&&!/contrat|fatur|ultrapassagem|reativ|custo|variac|compar/.test(q))metric='demand';
  else return null;
  const years=[...new Set([...q.matchAll(/\b(20\d{2})\b/g)].map(m=>m[1]))];
  const explicit=questionMonths(q),named=[...q.matchAll(new RegExp('\\b('+names.join('|')+')\\b','g'))].map(m=>names.indexOf(m[1])+1);
@@ -33,9 +41,14 @@ export function portalQuestion(question:string,selected:Period):PortalQuestion|n
  const months=[...new Set([...explicit,...(year&&years.length<2?named.map(m=>year+'-'+String(m).padStart(2,'0')):[])])].sort();
  if((named.length>0&&!months.length)||metric==='variation'&&months.length!==2)return null;
  const period=months.length?{from:months[0],to:months.at(-1)!}:selected;
- const outside=months.some(m=>!inPeriod(m,selected))||years.some(y=>y<selected.from.slice(0,4)||y>selected.to.slice(0,4));
+ const outside=metric!=='definition'&&(
+  months.some(m=>!inPeriod(m,selected)&&(metric!=='forecast'||m.slice(0,4)!==selected.to.slice(0,4)))||
+  years.some(y=>y<selected.from.slice(0,4)||y>selected.to.slice(0,4))
+ );
  const chargeKind=/reativ/.test(q)&&!/ultrapassagem/.test(q)?'REACTIVE_EXCESS':/ultrapassagem/.test(q)&&!/reativ/.test(q)?'DEMAND_EXCESS':undefined;
- return {metric,period,outside,chargeKind};
+ const production=q.match(/\b(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,3}))?\s*(?:toneladas?|tons?|t)\b/);
+ const tonnes=production?Number(production[1].replace(/\./g,'')+(production[2]?'.'+production[2]:'')):undefined;
+ return {metric,period,outside,chargeKind,months:months.length===2&&!/\bate\b|\bentre\b/.test(q)?months:undefined,tonnes,definition};
 }
 
 const number=(v:string,places=2)=>new Intl.NumberFormat('pt-BR',{maximumFractionDigits:places}).format(Number(v));
@@ -66,9 +79,8 @@ export function consumptionSummary(view:any,query:PortalQuestion){
   const delta=after.value-before.value,percent=before.value>0n?decimal(delta*100000000n/before.value):null;
   return response('O consumo passou de '+number(before.kwh)+' kWh em '+monthLabel(before.month)+' para '+number(after.kwh)+' kWh em '+monthLabel(after.month)+'. A diferença foi de '+number(decimal(delta))+' kWh'+(percent?' ('+number(percent)+'%).':'. A base inicial é zero, então o percentual fica indisponível.'),evidence.id,'Comparação de consumo entre competências',evidence.source,{fromKwh:before.kwh,toKwh:after.kwh,deltaKwh:decimal(delta),percent});
  }
- const forecasts=rows.filter(r=>read(r.referenceKwh)!==null&&r.referenceMethod==='FORECAST_ENGINE'&&read(r.realizedKwh)===null);
- if(!forecasts.length)return null;
- return response('A previsão de consumo é de '+forecasts.map(r=>number(r.referenceKwh!)+' kWh em '+monthLabel(r.month)).join(', ')+'.',evidence.id,'Previsão do motor por competência',evidence.source,forecasts);
+ const forecasts=rows.filter(r=>(!query.months||query.months.includes(r.month))&&read(r.referenceKwh)!==null&&r.referenceMethod==='FORECAST_ENGINE'&&read(r.realizedKwh)===null);
+ return forecastSummary(forecasts.map(r=>({month:r.month,predictedKwh:r.referenceKwh!})),query);
 }
 
 export function pldSummary(priceRows:{month:string;pld:string|null}[],query:PortalQuestion){
@@ -93,7 +105,7 @@ export function wasteSummary(details:any[],query:PortalQuestion){
  if(!covered.size)return null;
  const source='Rubricas de reativo excedente e ultrapassagem de demanda dos fechamentos publicados';
  const charges=query.chargeKind==='REACTIVE_EXCESS'?'reativo excedente':query.chargeKind==='DEMAND_EXCESS'?'ultrapassagem de demanda':'reativo excedente ou ultrapassagem de demanda';
- const coverage=' Há fechamentos consultados em '+covered.size+' de '+monthsIn(query.period).length+' meses do recorte.';
+ const coverage=' Há fechamentos consultados em '+covered.size+' de '+monthsIn(query.period).length+' meses do recorte.'+(query.chargeKind==='REACTIVE_EXCESS'?' A rubrica informa o valor faturado; a quantidade de energia reativa requer uma medição publicada.':'');
  if(!totals.size)return response('Os fechamentos consultados não identificam cobranças explícitas de '+charges+'.'+coverage,'waste','Cobranças publicadas',source,{covered:[...covered]});
  const total=[...totals.values()].reduce((sum,v)=>sum+v,0n),average=mean(total,totals.size);
  return response('Foram identificados '+brl(decimal(total))+' em cobranças de '+charges+'. A média foi de '+brl(average)+' nos '+totals.size+' meses com cobrança identificada.'+coverage,'waste','Desperdício faturado identificado',source,{months:[...totals].map(([month,value])=>({month,amount:decimal(value)})),total:decimal(total),average,covered:[...covered]});
@@ -134,3 +146,81 @@ export function savingsSummary(financial:any,waste:ReturnType<typeof wasteSummar
  return {...result,evidence:[...result.evidence,...(waste?.evidence??[]),...(contract?.evidence??[])]};
 }
 
+
+export function forecastSummary(future:{month:string;predictedKwh:string}[],query:PortalQuestion){
+ const rows=future.filter(r=>inPeriod(r.month,query.period)&&(!query.months||query.months.includes(r.month))&&read(r.predictedKwh)!==null);
+ if(!rows.length)return null;
+ const missing=(query.months??monthsIn(query.period)).filter(m=>!rows.some(row=>row.month===m));
+ return response('A previsão de consumo é de '+rows.map(r=>number(r.predictedKwh)+' kWh em '+monthLabel(r.month)).join(' e ')+'.'+
+  (missing.length?' A previsão está disponível para os meses indicados.':''),'forecast','Previsão por competência','Motor de cálculo publicado no Portal',rows);
+}
+
+export function definitionSummary(query:PortalQuestion){
+ const {demand,reactive}=query.definition!;
+ const explanations=[
+  demand?'Demanda de ultrapassagem é a cobrança que pode ocorrer quando a potência medida (kW) supera a demanda contratada além da tolerância aplicável.':'',
+  reactive?'Energia reativa está associada ao funcionamento de equipamentos como motores e transformadores. Quando fica acima dos limites aplicáveis, a fatura pode trazer uma cobrança de reativo excedente.':'',
+ ].filter(Boolean);
+ return response(explanations.join(' '),'definitions','Conceitos de demanda e reativo','Glossário EnergyOS',{demand,reactive});
+}
+
+type UsageMonth={month:string;expectedUnits:number;available:Record<string,number|null>;coverage:Record<string,number>};
+export function usageSummary(months:UsageMonth[],query:PortalQuestion){
+ const consumption=query.metric==='consumption';
+ const fields=consumption?[['peak','na ponta'],['offPeak','fora de ponta']]:[
+  ['demand','demanda única'],['demandPeak','na ponta'],['demandOffPeak','fora de ponta'],
+ ];
+ const unit=consumption?'kWh':'kW';
+ const data=months.filter(m=>inPeriod(m.month,query.period)&&(!query.months||query.months.includes(m.month))).map(m=>({
+  month:m.month,
+  values:fields.flatMap(([key,label])=>{
+   const value=m.available[key],count=m.coverage[key];
+   if(typeof value!=='number'||!Number.isFinite(value)||!count)return [];
+   return [{label,value,count,expected:m.expectedUnits}];
+  }),
+ }));
+ if(!data.some(m=>m.values.length))return null;
+ const lines=data.map(({month,values})=>{
+  const quantities=values.map(({label,value,count,expected})=>number(String(value),3)+' '+unit+' '+label+
+   (count<expected?' ('+count+' de '+expected+' unidades)':''));
+  return 'Em '+monthLabel(month)+(quantities.length?', '+(consumption?'o consumo foi de ':'a demanda medida foi de ')+quantities.join(' e ')+'.':', faltam medições publicadas.');
+ });
+ return response(lines.join(' ')+(data.some(row=>row.values.some(v=>v.expected>1))&&!consumption?' Valores de várias unidades são somas mensais.':''),
+  'usage',consumption?'Consumo por posto horário':'Demanda medida','Medições das versões publicadas',data);
+}
+
+export function economicSummary(units:PublishedBreakeven[],query:PortalQuestion,expectedUnits:number){
+ const requested=query.months??monthsIn(query.period);
+ if(query.metric==='breakeven'){
+  if(expectedUnits!==1)return response('Selecione uma unidade para consultar o ponto de equilíbrio da compra de energia.','breakeven','Ponto de equilíbrio por unidade','Fechamentos publicados',[]);
+  const unit=units[0];
+  const rows=unit?.months.filter(m=>requested.includes(m.month))??[];
+  const value=economicReference(rows);
+  if(value.referenceBrlMwh===null)return null;
+  return response('O ponto de equilíbrio de '+unit.unitName+' é '+brl(value.referenceBrlMwh)+'/MWh, com '+value.comparableMonths+
+   ' de '+requested.length+' meses do recorte. '+(Number(value.referenceBrlMwh)<=0?'O custo histórico dos demais componentes já alcança ou supera o cenário regulado.':
+   'Esse é o preço de referência da energia para igualar o custo do mercado regulado, mantendo os demais custos históricos.'),
+   'breakeven','Ponto de equilíbrio da compra de energia','Fechamentos publicados da unidade',rows);
+ }
+ if(query.metric==='cost-tonne'&&(!query.tonnes||!Number.isFinite(query.tonnes)||query.tonnes>1e9)){
+  return response('Informe sua produção mensal em toneladas para eu calcular o custo de energia por tonelada.','cost-tonne','Produção informada','Produção declarada na conversa',[]);
+ }
+ const covered=requested.flatMap(month=>{
+  const rows=units.flatMap(unit=>unit.months.filter(row=>row.month===month));
+  if(rows.length!==expectedUnits||rows.some(row=>query.metric==='cost-kwh'&&!(Number(row.kwh)>0)))return [];
+  if(rows.some(row=>publishedDecimal(row.aclAfterFees,2)===null))return [];
+  return [{month,rows}];
+ });
+ if(!covered.length)return null;
+ const total=covered.flatMap(row=>row.rows).reduce((sum,row)=>sum+publishedDecimal(row.aclAfterFees,2)!,0n);
+ const kwh=covered.flatMap(row=>row.rows).reduce((sum,row)=>sum+(publishedDecimal(row.kwh,6)??0n),0n);
+ const coverage=' Usei '+covered.length+' de '+requested.length+' meses do recorte, com custo do mercado livre incluindo honorários.';
+ if(query.metric==='cost-tonne'){
+  const tons=query.tonnes!*covered.length;
+  return response('Com '+number(String(query.tonnes),3)+' toneladas por mês, o custo foi de '+brl(String(Number(total)/100/tons))+' por tonelada.'+coverage,
+   'cost-tonne','Custo de energia por tonelada','Custos publicados e produção declarada na conversa',{tonnesPerMonth:query.tonnes,months:covered.map(m=>m.month)});
+ }
+ const rate=Number(total)*10000/Number(kwh);
+ return response('O custo médio foi de R$ '+number(String(rate),4)+' por kWh.'+coverage,
+  'cost-kwh','Custo médio ponderado por kWh','Custos e consumo da mesma publicação',{rate,months:covered.map(m=>m.month)});
+}
