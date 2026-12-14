@@ -20,6 +20,8 @@ export type UnitBreakeven={
  acrBrl?:string|null;
  aclBrl?:string|null;
  otherAclBrl?:string|null;
+ acrBrlMwh?:string|null;
+ otherAclBrlMwh?:string|null;
 };
 
 const messages:Record<Status,{label:string;explanation:string;next:string}>={

@@ -56,6 +56,7 @@ export function economicReference(months:EconomicMonth[]){
  // Round down to whole cents so the displayed cap never exceeds the calculated threshold.
  const numerator=budget*1000n*scale;
  const reference=kwh?numerator/kwh-(numerator<0n&&numerator%kwh!==0n?1n:0n):null;
+ const costPerMwh=(cents:bigint)=>feeMoney((cents*1000n*scale+(cents<0n?-1n:1n)*(kwh/2n))/kwh);
  let status:BreakevenStatus='AVAILABLE';
  if(issues.length)status='INCONSISTENT';
  else if(reference===null)status='NO_BASIS';
@@ -70,6 +71,8 @@ export function economicReference(months:EconomicMonth[]){
   acrBrl:financialComplete?feeMoney(acr):null,
   aclBrl:financialComplete?feeMoney(acl):null,
   otherAclBrl:financialComplete?feeMoney(acr-budget):null,
+  acrBrlMwh:financialComplete?costPerMwh(acr):null,
+  otherAclBrlMwh:financialComplete?costPerMwh(acr-budget):null,
  };
 }
 
