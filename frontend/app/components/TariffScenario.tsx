@@ -3,6 +3,7 @@
 import {FormEvent,useState} from 'react';
 import {Alert,Button,Card,Input} from '@/app/components/ui';
 import {apiRequest} from '@/app/lib/api/client';
+import styles from './TariffScenario.module.css';
 
 export type ModuleCatalog={
  name:string; enabled:boolean; available:boolean; historyAvailable:boolean;
@@ -50,7 +51,7 @@ function Report({result,name,units}:{result:Result;name:string;units:ScenarioUni
   <h3>Estudo de viabilidade · {name}</h3>
   <p>Meta {percentage(result.goalPercent)} · metodologia {result.methodology} · histórico consultado de {result.referencePeriod.from} a {result.referencePeriod.to}.</p>
   {!total?<Alert>Faltam bases econômicas em uma ou mais unidades ou competências. Confira as fontes por unidade antes de usar o consolidado.</Alert>:<>
-   <dl className="tariff-intelligence-metrics">
+   <dl className={styles.metrics}>
     <div><dt>Volume a contratar</dt><dd>{numeral.format(total.volume)} MWh</dd></div><div><dt>Custo ACR equivalente</dt><dd>{money(total.acr)}</dd></div><div><dt>ACL sem energia</dt><dd>{money(total.otherAcl)}</dd></div>
     {metrics(total).map((value,i)=><div key={metricTitles[i]}><dt>{metricTitles[i]}</dt><dd>{value}</dd></div>)}
    </dl>
@@ -58,7 +59,7 @@ function Report({result,name,units}:{result:Result;name:string;units:ScenarioUni
    {total.savingsPercent!==null?<p role="status">{total.savingsPercent<0?'O ACL projetado supera o custo do ACR.':total.savingsPercent<result.goalPercent?'A oferta fica abaixo da meta de economia.':'A oferta atinge a meta de economia simulada.'}</p>:null}
   </>}
   <p>A MCO mede a distância entre o preço da oferta com tributos e o equilíbrio da energia. A economia percentual usa o custo total do ACR.</p>
-  <div className="tariff-intelligence-table"><table><thead><tr><th>Período</th>{metricTitles.map(title=><th key={title}>{title}</th>)}</tr></thead><tbody>
+  <div className={styles.table}><table><thead><tr><th>Período</th>{metricTitles.map(title=><th key={title}>{title}</th>)}</tr></thead><tbody>
    {result.months.map(({scope,totals})=><tr key={scope}><th scope="row">{scope}</th>{totals?metrics(totals).map((value,i)=><td key={i}>{value}</td>):<td colSpan={metricTitles.length}>Base incompleta</td>}</tr>)}
    {result.years.map(({scope,totals})=><tr key={scope}><th scope="row">{scope} · período simulado</th>{totals?metrics(totals).map((value,i)=><td key={i}>{value}</td>):<td colSpan={metricTitles.length}>Base incompleta</td>}</tr>)}
   </tbody></table></div>
@@ -121,7 +122,7 @@ export default function TariffScenario({organizationId,customerId,units,initialF
   <style>{'.tariff-intelligence-fields,.tariff-intelligence-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}.tariff-intelligence-metrics dd{margin:4px 0;font-weight:650}.tariff-intelligence-table{overflow:auto;margin-block:12px}.tariff-intelligence-table table{width:100%;border-collapse:collapse}.tariff-intelligence-table :is(th,td){text-align:left;padding:9px;border-bottom:1px solid #71809677}.tariff-intelligence fieldset{margin-block:12px}.tariff-intelligence label{display:block}.tariff-intelligence details{margin-block:9px}'}</style>
   <form onSubmit={simulate}>
    {error?<Alert variant="error">{error}</Alert>:null}
-   <div className="tariff-intelligence-fields">
+   <div className={styles.fields}>
     <label>Cenário<select className="ds-input" value={name} disabled={busy} onChange={e=>setName(e.target.value)}>{scenarioNames.map(n=><option key={n}>{n}</option>)}</select></label>
     <Input label="De" type="month" required value={from} onChange={e=>setFrom(e.target.value)} disabled={busy}/>
     <Input label="Até" type="month" required value={to} onChange={e=>setTo(e.target.value)} disabled={busy}/>
@@ -137,7 +138,7 @@ export default function TariffScenario({organizationId,customerId,units,initialF
    {units.filter(u=>selected.includes(u.id)).map(u=>{
     const data=input[u.id]??empty;
     return <fieldset key={u.id} disabled={busy}><legend>{u.name}</legend>
-     <div className="tariff-intelligence-fields">
+     <div className={styles.fields}>
       <Input label="Volume base do mês (MWh)" type="number" min="0.000001" step="0.000001" value={data.volume} onChange={e=>update(u.id,'volume',e.target.value)}/>
       <Input label="Preço de energia da oferta (R$/MWh)" placeholder={u.offer||'Opcional'} type="number" min="0" step="0.000001" value={data.price} onChange={e=>update(u.id,'price',e.target.value)}/>
       {basisMode==='MANUAL'?<>
@@ -148,10 +149,10 @@ export default function TariffScenario({organizationId,customerId,units,initialF
        <Input label="Fonte e versão das premissas" minLength={10} maxLength={500} required value={data.source} onChange={e=>update(u.id,'source',e.target.value)}/>
       </>:null}
      </div>
-     {targetMonths.length?<details><summary>Volumes sazonais por mês</summary><div className="tariff-intelligence-fields">{targetMonths.filter(m=>(!u.first||m>=u.first)&&(!u.last||m<=u.last)).map(m=><Input key={m} label={m+' (MWh)'} type="number" min="0.000001" step="0.000001" placeholder={data.volume||'Volume do mês'} value={data.monthly[m]??''} onChange={e=>update(u.id,'monthly',{...data.monthly,[m]:e.target.value})}/>)}</div></details>:null}
+     {targetMonths.length?<details><summary>Volumes sazonais por mês</summary><div className={styles.fields}>{targetMonths.filter(m=>(!u.first||m>=u.first)&&(!u.last||m<=u.last)).map(m=><Input key={m} label={m+' (MWh)'} type="number" min="0.000001" step="0.000001" placeholder={data.volume||'Volume do mês'} value={data.monthly[m]??''} onChange={e=>update(u.id,'monthly',{...data.monthly,[m]:e.target.value})}/>)}</div></details>:null}
     </fieldset>;
    })}
-   <fieldset disabled={busy}><legend>Base tributária da oferta</legend><div className="tariff-intelligence-fields">
+   <fieldset disabled={busy}><legend>Base tributária da oferta</legend><div className={styles.fields}>
     <label>Tratamento do preço<select value={taxMode} className="ds-input" onChange={e=>setTaxMode(e.target.value)}>
      <option value="">Calcular apenas o equilíbrio e o preço-alvo</option><option value="INCLUDED">Oferta com tributos incluídos</option><option value="ADD_ON">Tributo calculado por fora</option><option value="GROSS_UP">Tributo calculado por dentro</option>
     </select></label>

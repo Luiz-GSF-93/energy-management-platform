@@ -1,7 +1,6 @@
 'use client';
 
 import {useEffect,useState} from 'react';
-import Link from 'next/link';
 import {Button,Card} from '@/app/components/ui';
 import {apiRequest} from '@/app/lib/api/client';
 import TariffScenario,{type ModuleCatalog} from '@/app/components/TariffScenario';
@@ -21,6 +20,7 @@ export default function TradingBreakeven({organizationId,rows}:{organizationId:s
  const [catalog,setCatalog]=useState<ModuleCatalog|null>(null),[active,setActive]=useState<Observation|null>(null);
  const [page,setPage]=useState(0);
  useEffect(()=>{
+  if(!organizationId)return;
   const controller=new AbortController();
   void apiRequest<ModuleCatalog>('/api/v1/breakeven/catalog',{signal:controller.signal,cache:'no-store'})
    .then(value=>{if(!controller.signal.aborted)setCatalog(value);}).catch(()=>{if(!controller.signal.aborted)setCatalog(null);});
@@ -37,7 +37,7 @@ export default function TradingBreakeven({organizationId,rows}:{organizationId:s
  }):[];
  return <Card title="Inteligência Tarifária · Break-even">
   {catalog?.enabled?<>
-   <p>Simule o volume a contratar da unidade ou consolide unidades da mesma cotação. <Link href="/backoffice/tariff-intelligence">Abrir simulador independente</Link></p>
+   <p>Simule o volume a contratar da unidade ou consolide unidades da mesma cotação. <a href="/backoffice/tariff-intelligence">Abrir simulador independente</a></p>
    {rows.length?<div style={{overflowX:'auto'}}><table className={styles.table}><thead><tr><th>Cotação e unidade</th><th>Fornecedor</th><th>Fornecimento</th><th>Oferta</th><th>Análise</th></tr></thead><tbody>
     {rows.slice(current*10,(current+1)*10).map(row=><tr key={row.proposal.id}><td>{row.opportunity.data.title}</td><td>{row.supplier.data.tradeName}</td>
      <td>{monthValue(row.start)} a {monthValue(row.end)}</td><td>{brl.format(row.price)}/MWh</td><td><Button variant="secondary" onClick={()=>setActive(row)}>Simular breakeven</Button></td>
@@ -49,6 +49,6 @@ export default function TradingBreakeven({organizationId,rows}:{organizationId:s
     <TariffScenario key={active.proposal.id} organizationId={organizationId} customerId={active.opportunity.data.customerId} units={units}
      initialFrom={monthValue(active.start)} initialTo={monthValue(Math.min(active.end,active.start+11))} historyAvailable={catalog.historyAvailable} alternatives={offers}/>
    </DocumentDialog>:null}
-  </>:<p>Disponível para organizações com licença de Inteligência Tarifária. <Link href="/backoffice/tariff-intelligence">Consultar módulo</Link></p>}
+  </>:<p>Disponível para organizações com licença de Inteligência Tarifária. <a href="/backoffice/tariff-intelligence">Consultar módulo</a></p>}
  </Card>;
 }
