@@ -60,6 +60,33 @@ try{
  ok(!(await db.query('SELECT portal_scope.runtime_valid() v')).rows[0].v,'same-transaction DDL after seal is detected by tuple version');await db.exec('ROLLBACK');
  for(const role of ['anon','authenticated','service_role'])ok(!(await db.query("SELECT has_function_privilege($1,'portal_scope.runtime_valid()','EXECUTE') v",[role])).rows[0].v,'witness cannot be called directly');
 
+
+ // Reproduce an older deployment that applied the backoffice routine alone.
+ const migration=name=>readFileSync(new URL('../../src/database/migrations/'+name,import.meta.url),'utf8');
+ const prior=migration('20261404_eva_intake_completion_unit_scope.sql');
+ const definition=prior.slice(prior.indexOf('CREATE OR REPLACE FUNCTION'),prior.indexOf('REVOKE ALL'));
+ const scopedDefinition=definition.replaceAll('public.','portal_scope.');
+ await db.exec('SET check_function_bodies=false');
+ await db.exec(definition);
+ await db.exec(scopedDefinition);
+ await db.exec(`INSERT INTO portal_scope.routines(original_oid,original_name,source_hash,root)
+   SELECT p.oid,p.proname,portal_scope.function_signature(p.oid),true FROM pg_proc p
+   WHERE p.oid='public.eva_intake_published_completions(text,uuid[])'::regprocedure
+   ON CONFLICT(original_oid) DO UPDATE SET source_hash=EXCLUDED.source_hash,root=true`);
+ const originalRelease=migration('20261457_eva_show_current_preparation_on_source_conflict.sql');
+ await db.exec(originalRelease.replace(/DO \$sync\$[\s\S]*?END \$sync\$;/,''));
+ ok(!(await db.query('SELECT portal_scope.runtime_valid() v')).rows[0].v,'internal completion changed without syncing the Portal');
+ const repair=migration('20261459_eva_portal_completion_scope_sync.sql');
+ const scopeBefore=(await db.query("SELECT pg_get_functiondef('portal_scope.eva_intake_published_completions(text,uuid[])'::regprocedure) body")).rows[0].body;
+ await db.exec(repair);
+ ok((await db.query('SELECT portal_scope.runtime_valid() v')).rows[0].v,'the exact reviewed revision restores the licensed Portal');
+ ok((await db.query("SELECT pg_get_functiondef('portal_scope.eva_intake_published_completions(text,uuid[])'::regprocedure) body")).rows[0].body===scopeBefore,'runtime reconciliation preserves the original isolated completion query');
+ await db.exec(scopedDefinition.replace('DECLARE result jsonb;','DECLARE result jsonb; -- unrelated definition change'));
+ await assert.rejects(()=>db.exec(repair),e=>e.code==='55000');checks++;
+ await db.exec('ROLLBACK');
+ await db.exec(scopedDefinition);
+ await db.exec('RESET check_function_bodies');
+
  await db.exec("UPDATE client_portal_policies SET multi_customer_enabled=true WHERE organization_id='org'");
  await db.exec("INSERT INTO consumer_units SELECT 'capacity-'||i,'org','a','Capacity '||i,'capacity-'||i,'ACTIVE' FROM generate_series(153,500)i");
  ok((await db.query("SELECT jsonb_array_length(portal_customer_scope('org',$1,'reader','a')->'units') n",[actor])).rows[0].n===500,'actual scope accepts500 units');
