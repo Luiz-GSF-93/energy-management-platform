@@ -43,6 +43,3 @@ export interface OrganizationUserAuthentication {
   state: 'PENDING' | 'CONFIRMED' | 'UNCONFIRMED' | 'BLOCKED' | 'UNAVAILABLE';
 }
 
-export function getUserAuthentication(): Promise<OrganizationUserAuthentication[]> {
-  return apiRequest<OrganizationUserAuthentication[]>('/api/v1/admin/users/authentication-status', { cache: 'no-store' });
-}
