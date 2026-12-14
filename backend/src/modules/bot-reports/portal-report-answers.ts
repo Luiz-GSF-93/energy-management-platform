@@ -189,18 +189,24 @@ export function usageSummary(months:UsageMonth[],query:PortalQuestion){
   'usage',consumption?'Consumo por posto horário':'Demanda medida','Medições das versões publicadas',data);
 }
 
-export function economicSummary(units:PublishedBreakeven[],query:PortalQuestion,expectedUnits:number){
+export function economicSummary(units:Pick<PublishedBreakeven,'unitName'|'months'>[],query:PortalQuestion,expectedUnits:number){
  const requested=query.months??monthsIn(query.period);
  if(query.metric==='breakeven'){
   if(expectedUnits!==1)return response('Selecione uma unidade para consultar o ponto de equilíbrio da compra de energia.','breakeven','Ponto de equilíbrio por unidade','Fechamentos publicados',[]);
   const unit=units[0];
   const rows=unit?.months.filter(m=>requested.includes(m.month))??[];
   const value=economicReference(rows);
-  if(value.referenceBrlMwh===null)return null;
-  return response('O ponto de equilíbrio de '+unit.unitName+' é '+brl(value.referenceBrlMwh)+'/MWh, com '+value.comparableMonths+
-   ' de '+requested.length+' meses do recorte. '+(Number(value.referenceBrlMwh)<=0?'O custo histórico dos demais componentes já alcança ou supera o cenário regulado.':
-   'Esse é o preço de referência da energia para igualar o custo do mercado regulado, mantendo os demais custos históricos.'),
-   'breakeven','Ponto de equilíbrio da compra de energia','Fechamentos publicados da unidade',rows);
+  if(value.status==='NO_BASIS')return null;
+  let explanation:string;
+  if(value.status==='INCONSISTENT')explanation='Os dados do fechamento precisam de conferência antes de calcular o ponto de equilíbrio.';
+  else if(value.status==='REVIEW_BASIS')explanation='Os custos históricos ficaram desfavoráveis e há estimativas ou lacunas na base. Peça à equipe de gestão para conferir os encargos CCEE e os demais custos do período antes de usar a referência na compra.';
+  else if(value.status==='NO_POSITIVE_LIMIT')explanation='Os demais custos da unidade já igualam ou superam o mercado regulado, mesmo antes da compra da energia. Nesse cenário, não há preço positivo de equilíbrio.';
+  else explanation='O preço de equilíbrio de '+unit.unitName+' é '+brl(value.referenceBrlMwh!)+'/MWh, com '+value.comparableMonths+
+   ' de '+requested.length+' meses do recorte. Esse é o preço de referência para igualar o custo do mercado regulado, mantendo os demais custos históricos.'+
+   (value.status==='ACL_ABOVE_ACR'?' O custo publicado do mercado livre ficou acima do regulado no período.':'');
+  if(value.costReductionToZeroBrl&&value.status!=='INCONSISTENT')explanation+=' Na base disponível, os demais custos ficaram '+brl(value.costReductionToZeroBrl)+' acima do custo regulado.';
+  const proof={status:value.status,months:rows.map(({month,publicationId})=>({month,publicationId})),referenceBrlMwh:['AVAILABLE','ACL_ABOVE_ACR'].includes(value.status)?value.referenceBrlMwh:null};
+  return response(explanation,'breakeven','Ponto de equilíbrio da compra de energia','Fechamentos publicados da unidade',proof);
  }
  if(query.metric==='cost-tonne'&&(!query.tonnes||!Number.isFinite(query.tonnes)||query.tonnes>1e9)){
   return response('Informe sua produção mensal em toneladas para eu calcular o custo de energia por tonelada.','cost-tonne','Produção informada','Produção declarada na conversa',[]);

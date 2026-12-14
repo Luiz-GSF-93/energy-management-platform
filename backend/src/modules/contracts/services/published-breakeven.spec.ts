@@ -15,7 +15,7 @@ describe('Published purchase breakeven',()=>{
   const other={...detail,customerId:'other',supplier:'9999.00'};
   expect(publishedBreakeven([verified],[other,detail])[0]).toMatchObject({referenceBrlMwh:'300.00',comparableMonths:1});
   expect(publishedBreakeven([verified],[{...detail,publicationId:'old-version'}])[0]).toMatchObject({referenceBrlMwh:null,comparableMonths:0});
-  expect(publishedBreakeven([verified],[detail,detail])[0].referenceBrlMwh).toBeNull();
+  expect(publishedBreakeven([verified],[detail,detail])[0]).toMatchObject({referenceBrlMwh:null,status:'INCONSISTENT',issues:[{month:'2026-01',code:'AMBIGUOUS_SOURCE'}]});
   expect(publishedBreakeven([verified],[detail],'other-unit')).toEqual([]);
  });
  it('uses a scoped legacy publication without including measurements from other units',()=>{
@@ -32,5 +32,16 @@ describe('Published purchase breakeven',()=>{
   const row={month:'2026-01',publicationId:'p',aclAfterFees:'100.00'};
   expect(economicReference([{...row,kwh:'1000',energyBudget:'100.00'},{...row,kwh:'3000',energyBudget:'900.00'}]).referenceBrlMwh).toBe('250.00');
   expect(economicReference([{...row,kwh:'3000',energyBudget:'-100.00'}]).referenceBrlMwh).toBe('-33.34');
+ });
+ it('distinguishes estimated and confirmed negative results and limits the diagnosis to published months',()=>{
+  const row={month:'2026-04',publicationId:'p',kwh:'10000',acr:'1000.00',aclAfterFees:'1300.00',energyBudget:'-100.00'};
+  expect(economicReference([{...row,basis:'ESTIMATED'}])).toMatchObject({
+   status:'REVIEW_BASIS',estimatedMonths:['2026-04'],negativeMonths:['2026-04'],referenceBrlMwh:'-10.00',
+   costReductionToZeroBrl:'100.00',aclAcrDifferenceBrl:'300.00',otherAclBrl:'1100.00',
+  });
+  expect(economicReference([{...row,basis:'COMPLETE'}]).status).toBe('NO_POSITIVE_LIMIT');
+  expect(economicReference([{...row,basis:'COMPLETE',energyBudget:'100.00'}]).status).toBe('ACL_ABOVE_ACR');
+  expect(economicReference([{...row,basis:'COMPLETE',energyBudget:null}]).status).toBe('NO_BASIS');
+  expect(economicReference([{...row,basis:'COMPLETE',issues:['INVALID_CONSUMPTION']}]).status).toBe('INCONSISTENT');
  });
 });

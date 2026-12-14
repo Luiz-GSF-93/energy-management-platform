@@ -37,5 +37,14 @@ const submit=()=>act(async()=>document.querySelector('form').dispatchEvent(new E
  api=async p=>({...response(p,'org',false),customerId:'customer',audience:'client'});
  await act(async()=>root.render(React.createElement(Panel,{key:'client-empty',audience:'client',previewCustomerId:'customer',organizationId:'org',organizationName:'Expert'})));
  ok(text().includes('Sem base publicada para calcular o breakeven'),'breakeven remains visible when the period has no basis');
+ api=async p=>({...response(p),customerId:'customer',audience:'client',breakeven:[{
+  customerId:'customer',unitId:'u',unitName:'Bonfim',referenceBrlMwh:'-28.09',comparableMonths:1,months:[{month:'2026-04'}],
+  status:'REVIEW_BASIS',costReductionToZeroBrl:'4952.72',estimatedMonths:['2026-04'],
+ }]});
+ await act(async()=>root.render(React.createElement(Panel,{key:'client-review',audience:'client',previewCustomerId:'customer',organizationId:'org',organizationName:'Expert'})));
+ const review=document.querySelector('[aria-label="Ponto de equilíbrio da compra de energia"]');
+ ok(review.textContent.includes('Custos em conferência')&&!review.textContent.includes('-28,09'),'the client sees the review status instead of a negative offer benchmark');
+ await act(async()=>review.querySelector('summary').click());
+ ok(review.querySelector('details').open&&review.textContent.includes('4.952,72')&&review.textContent.includes('ajuda a comparar propostas')&&!review.textContent.includes('Memória e revisão do cálculo'),'Entenda explains the gap in client language');
  ok(calls.every(([,o])=>o.cache==='no-store'),'private publication reads bypass browser fetch cache');console.log(checks+' published financial dashboard checks passed');
 }finally{await act(async()=>root.unmount());dom.window.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
