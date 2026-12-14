@@ -9,7 +9,7 @@ import BackofficeShell from '@/app/components/BackofficeShell';
 import ProtectedRoute from '@/app/components/ProtectedRoute';
 import {Alert,Button,Input} from '@/app/components/ui';
 import {apiRequest} from '@/app/lib/api/client';
-import {getUsers,getUserAuthentication,type OrganizationUser,type OrganizationUserAuthentication,type OrganizationUserRole} from '@/app/lib/api/users';
+import {getUsers,type OrganizationUser,type OrganizationUserAuthentication,type OrganizationUserRole} from '@/app/lib/api/users';
 import {useAuth} from '@/app/providers';
 import DocumentDialog from '../documents/DocumentDialog';
 import styles from './users.module.css';
@@ -44,7 +44,7 @@ function Users(){
  useEffect(()=>{
   if(!view)return;
   let live=true;
-  void getUserAuthentication().then(result=>{if(live)setAuthentication(result);}).catch(()=>{if(live)setAuthentication(null);});
+  void apiRequest<OrganizationUserAuthentication[]>('/api/v1/admin/users/authentication-status',{cache:'no-store'}).then(result=>{if(live)setAuthentication(Array.isArray(result)?result:null);}).catch(()=>{if(live)setAuthentication(null);});
   return()=>{live=false;};
  },[view,accessRevision]);
  async function save(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy)return;const form=e.currentTarget,f=new FormData(form);setBusy(true);setError('');setMessage('');
