@@ -4,3 +4,22 @@
 .actions > div { min-width: 0; }
 .nameFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 @media (max-width: 600px) { .nameFields { grid-template-columns: 1fr; } }
+
+.sections { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 18px; }
+.userList { margin-block: 16px; }
+.search { max-width: 28rem; margin-bottom: 12px; }
+.userList ul { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border, #64748b); border-radius: 10px; }
+.userList li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; }
+.userList li + li { border-top: 1px solid var(--border, #64748b); }
+.userList li span { min-width: 0; overflow-wrap: anywhere; font-weight: 550; }
+.userList li button { flex-shrink: 0; }
+.identity { margin: 6px 0 0; overflow-wrap: anywhere; }
+.details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 18px 0 0; gap: 0 20px; }
+.details > div { padding: 10px 0; border-top: 1px solid var(--border, #64748b); }
+.details dt { font-size: .875rem; }
+.details dd { margin: 4px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.status { display: inline-block; border-radius: 6px; padding: 3px 7px; }
+.status[data-state='PENDING'] { background: #ffedbf; color: #613500; }
+.status[data-state='CONFIRMED'] { background: #d5f1e4; color: #14543a; }
+.status[data-state='BLOCKED'] { background: #ffe0dd; color: #811e17; }
+@media (max-width: 480px) { .details { grid-template-columns: 1fr; } }

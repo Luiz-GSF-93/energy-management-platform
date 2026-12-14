@@ -7,6 +7,9 @@ import {
   Controller,
   Get,
   Param,
+  ParseUUIDPipe,
+  Header,
+  HttpCode,
   Delete,
   Patch,
   Post,
@@ -47,6 +50,21 @@ export class UsersController {
     assertUserAdministrator(tenant);
     if(!this.requests)throw new ServiceUnavailableException('Fluxo de aprovação indisponível.');
     return this.requests.submitInvite(dto,tenant);
+  }
+
+  @Post(':userId/resend-invite')
+  @HttpCode(200)
+  @RequirePermission([PERMISSIONS.ORGANIZATION_USERS_INVITE])
+  async resendInvite(@Param('userId', new ParseUUIDPipe()) userId: string, @Tenant() tenant: TenantContext) {
+    assertUserAdministrator(tenant);
+    return this.usersService.resendInvite(userId, tenant);
+  }
+
+  @Get('authentication-status')
+  @Header('Cache-Control', 'no-store')
+  @RequirePermission([PERMISSIONS.ORGANIZATION_USERS_VIEW])
+  async authenticationStatus(@Tenant() tenant: TenantContext) {
+    return this.usersService.authenticationStatus(tenant.organizationId);
   }
 
   @Post(':userId/notification')

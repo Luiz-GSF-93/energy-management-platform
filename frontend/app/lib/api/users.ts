@@ -34,3 +34,12 @@ export function getUser(
     `/api/v1/admin/users/${encodeURIComponent(userId)}`,
   );
 }
+
+export interface OrganizationUserAuthentication {
+  userId: string;
+  invitedAt: string | null;
+  confirmedAt: string | null;
+  lastSignInAt: string | null;
+  state: 'PENDING' | 'CONFIRMED' | 'UNCONFIRMED' | 'BLOCKED' | 'UNAVAILABLE';
+}
+

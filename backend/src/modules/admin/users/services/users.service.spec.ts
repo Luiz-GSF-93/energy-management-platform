@@ -515,3 +515,48 @@ describe('UsersService organization-scoped reads', () => {
     ).rejects.toThrow('Invalid organization affiliation');
   });
 });
+
+describe('Organization invite resend', () => {
+  const userId = 'a13ab026-da75-44ab-bde2-2116c0558fb0';
+  const tenant = { organizationId: 'org', userId: 'admin', permissions: [] } as any;
+  function fixture(identity: Record<string, unknown> = {}) {
+    const invite = jest.fn().mockResolvedValue({ data: { user: { id: userId } }, error: null });
+    const lookup = jest.fn().mockResolvedValue({ data: { user: {
+      id: userId, email: 'invite@example.test', invited_at: '2025-01-01T00:00:00Z', ...identity,
+    } }, error: null });
+    const service = new UsersService({ createAuthClient: () => ({
+      auth: { admin: { getUserById: lookup, inviteUserByEmail: invite } },
+    }) } as any, {} as any);
+    const member = jest.spyOn(service, 'findOne').mockResolvedValue({
+      email: 'invite@example.test', membershipStatus: 'active', role: { id: 'role' },
+    } as any);
+    const role = jest.spyOn(service, 'assertAssignable').mockResolvedValue(undefined as never);
+    return { service, lookup, invite, member, role };
+  }
+
+  it('uses the saved organization identity and the existing first-access flow', async () => {
+    const { service, invite, member, role } = fixture();
+    await expect(service.resendInvite(userId, tenant)).resolves.toHaveProperty('message');
+    expect(member).toHaveBeenCalledWith(userId, 'org');
+    expect(role).toHaveBeenCalledWith('role', 'org', [], false);
+    expect(invite).toHaveBeenCalledWith('invite@example.test', { redirectTo: expect.stringMatching(/\/auth\/accept-invite$/) });
+  });
+
+  it.each([{ email_confirmed_at: '2025-01-02T00:00:00Z' }, { invited_at: null }, { email: 'another@example.test' }])(
+    'blocks an invalid or accepted invitation', async identity => {
+      const { service, invite } = fixture(identity);
+      await expect(service.resendInvite(userId, tenant)).rejects.toThrow();
+      expect(invite).not.toHaveBeenCalled();
+    },
+  );
+
+  it('blocks sending when the membership is inactive or outside the administrator role', async () => {
+    const { service, invite, lookup, member, role } = fixture();
+    member.mockResolvedValueOnce({ membershipStatus: 'inactive' } as any);
+    await expect(service.resendInvite(userId, tenant)).rejects.toThrow();
+    role.mockRejectedValueOnce(new Error('Role unavailable'));
+    await expect(service.resendInvite(userId, tenant)).rejects.toThrow();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(invite).not.toHaveBeenCalled();
+  });
+});
