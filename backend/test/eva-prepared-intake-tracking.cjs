@@ -1,7 +1,9 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),{PGlite}=require('@electric-sql/pglite');
 (async()=>{const db=new PGlite();try{
  await db.exec(`CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;
- CREATE TABLE eva_automatic_intakes(id uuid,organization_id text,customer_id text,unit_id text,month text,state text,lease_token uuid,document_type text,document_id text,file_hash text);
+ CREATE TABLE eva_automatic_intakes(id uuid,organization_id text,customer_id text,unit_id text,month text,state text,lease_token uuid,document_type text,document_id text,file_hash text,external boolean DEFAULT false,closing_id uuid,proof jsonb);
+ CREATE TABLE eva_automatic_intake_events(organization_id text,intake_id uuid,sequence int,event text,body jsonb);
+ CREATE TABLE document_ocr_jobs(organization_id text,document_id text,file_hash text,state text);
  CREATE TABLE documents(id text,organization_id text,customer_id text,consumer_unit_id text,reference_month date,file_verified boolean,file_hash text,document_type text);
  CREATE TABLE customers(id text,organization_id text,status text,deleted_at timestamptz);
  CREATE TABLE consumer_units(id text,organization_id text,customer_id text,status text);
@@ -11,16 +13,24 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),{PGlite}=requir
  CREATE TABLE user_profiles(id text,user_id text,organization_id text,name text,updated_at timestamptz);
  INSERT INTO customers VALUES('customer','org','ACTIVE',null);INSERT INTO consumer_units VALUES('unit','org','customer','ACTIVE');
  INSERT INTO documents VALUES('document','org','customer','unit','2026-01-01',true,'hash','INVOICE_DISTRIBUTOR');
- INSERT INTO eva_automatic_intakes VALUES('00000000-0000-4000-8000-000000000001','org','customer','unit','2026-01','UNKNOWN',null,'INVOICE_DISTRIBUTOR','document','hash');
+ INSERT INTO eva_automatic_intakes(id,organization_id,customer_id,unit_id,month,state,lease_token,document_type,document_id,file_hash) VALUES('00000000-0000-4000-8000-000000000001','org','customer','unit','2026-01','UNKNOWN',null,'INVOICE_DISTRIBUTOR','document','hash');
  INSERT INTO eva_assisted_closing_versions VALUES('00000000-0000-4000-8000-000000000002','org','customer','2026-01',1,now(),'{"approvalEligible":true,"missing":[],"units":[{"id":"unit","documentId":"document","sourceHash":"hash"}]}');
  INSERT INTO eva_assisted_closing_events VALUES('00000000-0000-4000-8000-000000000002','org',1,'READY_FOR_REVIEW','Report preserved','actor');
  INSERT INTO user_profiles VALUES('profile','actor','org','Reviewer',now());INSERT INTO user_profiles VALUES('foreign-profile','actor','foreign','Foreign reviewer',now());`);
  await db.exec(fs.readFileSync('src/database/migrations/20261351_eva_prepared_intake_tracking.sql','utf8'));
+ await db.exec(fs.readFileSync('src/database/migrations/20261457_eva_show_current_preparation_on_source_conflict.sql','utf8'));
  const id='00000000-0000-4000-8000-000000000001',closing='00000000-0000-4000-8000-000000000002';
  const read=async(org='org')=>(await db.query('select eva_intake_prepared_completions($1,$2::uuid[]) result',[org,[id]])).rows[0].result;
  assert.equal((await read())[0].closingId,closing);assert.deepEqual(await read('foreign'),[]);
  await db.exec("UPDATE eva_assisted_closing_events SET state='REJECTED',note='Source values differ';");assert.equal((await read())[0].reason,'Source values differ');assert.equal((await read())[0].stage,'REJECTED');
  await db.exec("UPDATE eva_assisted_closing_events SET state='INCOMPLETE';UPDATE eva_assisted_closing_versions SET report=jsonb_set(jsonb_set(report,'{approvalEligible}','false'),'{missing}','[\"CCEE source\"]');");assert.equal((await read())[0].eligible,false);assert.deepEqual((await read())[0].missing,['CCEE source']);
+ await db.exec("UPDATE eva_automatic_intakes SET state='REVIEW_REQUIRED',closing_id=id,proof='{\"state\":\"MATCH\"}'; INSERT INTO document_ocr_jobs VALUES('org','document','hash','SUCCEEDED');");
+ assert.deepEqual(await read(),[]);
+ await db.query("INSERT INTO eva_automatic_intake_events VALUES('org',$1,1,'review',$2)",[id,{diagnostic:{stage:'SOURCE_CHECK',code:'SOURCE_REVIEW_REQUIRED',cause:'HTTP_409'}}]);
+ assert.equal((await read())[0].stage,'INCOMPLETE');assert.deepEqual((await read())[0].missing,['CCEE source']);
+ await db.exec("UPDATE eva_automatic_intakes SET external=true;");assert.deepEqual(await read(),[]);
+ await db.exec("UPDATE eva_automatic_intakes SET external=false;UPDATE document_ocr_jobs SET state='FAILED';");assert.deepEqual(await read(),[]);
+ await db.exec("UPDATE eva_automatic_intakes SET state='UNKNOWN';");
  await db.exec("UPDATE documents SET file_hash='changed';");assert.deepEqual(await read(),[]);await db.exec("UPDATE documents SET file_hash='hash';");
  await db.exec("UPDATE eva_automatic_intakes SET lease_token='00000000-0000-4000-8000-000000000003';");assert.deepEqual(await read(),[]);await db.exec('UPDATE eva_automatic_intakes SET lease_token=null;');
  await db.exec("INSERT INTO eva_manual_preparations VALUES('org','customer','unit','2026-01','UNIT','RUNNING');");assert.deepEqual(await read(),[]);await db.exec('DELETE FROM eva_manual_preparations;');
