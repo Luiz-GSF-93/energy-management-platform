@@ -1,0 +1,34 @@
+.fields, .metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  margin-block: 1rem;
+}
+
+.metrics > div {
+  border: 1px solid currentColor;
+  border-radius: .65rem;
+  padding: .75rem;
+}
+
+.metrics dd {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin: .35rem 0 0;
+}
+
+.table {
+  margin-block: 1rem;
+  overflow: auto;
+}
+
+.table table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.table th, .table td {
+  border-bottom: 1px solid currentColor;
+  padding: .55rem .75rem;
+  text-align: start;
+}

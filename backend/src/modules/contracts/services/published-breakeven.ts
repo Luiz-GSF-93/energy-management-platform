@@ -24,6 +24,10 @@ export type EconomicMonth={
  aclAfterFees:string;
  energyBudget:string|null;
  acr?:string;
+ tariffAcr?:string;
+ tariffOtherAcl?:string;
+ tariffMethod?:string;
+ tariffVersion?:string;
  basis?:Basis;
  issues?:Issue[];
 };
@@ -76,7 +80,12 @@ export function economicReference(months:EconomicMonth[]){
  };
 }
 
-export function publishedBreakeven(publications:any[],components:any[],onlyUnit?:string,verifiedLegacy:any[]=[]):PublishedBreakeven[]{
+export function publishedBreakeven(publications:any[],components:any[],onlyUnit?:string,verifiedLegacy:any[]=[],tariffRows:any[]=[]):PublishedBreakeven[]{
+ const tariffBySource=new Map<string,any>();
+ for(const row of tariffRows){
+  const id=JSON.stringify([row.customerId,row.publicationId,row.sourceHash,row.unitId]);
+  tariffBySource.set(id,tariffBySource.has(id)?null:row);
+ }
  const legacyById=new Map(verifiedLegacy.map(publication=>[key(publication.meta.customerId,publication.meta.id,publication.meta.payloadHash),publication.preparations]));
  const sourceByMonth=new Map<string,any>();
  for(const row of components){
@@ -127,7 +136,13 @@ export function publishedBreakeven(publications:any[],components:any[],onlyUnit?
     units.set(unitId,entry);
    }
    const basis:Basis=legacy?'UNKNOWN':publication.meta.estimated===true?'ESTIMATED':publication.meta.estimated===false?'COMPLETE':'UNKNOWN';
-   entry.months.push({month,publicationId:id,version:publication.meta.version,kwh,acr:unit.acr,aclAfterFees:unit.aclAfterFees,energyBudget,basis,issues});
+   const tariff=tariffBySource.get(JSON.stringify([customerId,id,payloadHash,unit.id]));
+   const tariffAcr=publishedDecimal(tariff?.acr,2),tariffOtherAcl=publishedDecimal(tariff?.acl,2);
+   entry.months.push({month,publicationId:id,version:publication.meta.version,kwh,acr:unit.acr,aclAfterFees:unit.aclAfterFees,energyBudget,basis,issues,
+    ...(tariff?.month===month&&tariffAcr!==null&&tariffAcr>0n&&tariffOtherAcl!==null&&tariffOtherAcl>=0n
+     ?{tariffAcr:feeMoney(tariffAcr),tariffOtherAcl:feeMoney(tariffOtherAcl),
+      ...(typeof tariff.method==='string'?{tariffMethod:tariff.method}:{}),
+      ...(typeof tariff.libraryVersion==='string'?{tariffVersion:tariff.libraryVersion}:{})}:{})});
   }
  }
  return Array.from(units.values(),unit=>{
