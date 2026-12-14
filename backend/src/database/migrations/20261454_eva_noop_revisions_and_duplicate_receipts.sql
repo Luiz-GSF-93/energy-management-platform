@@ -20,13 +20,12 @@ $$;
 REVOKE ALL ON FUNCTION public.eva_review_effective_report(jsonb) FROM PUBLIC,anon,authenticated,service_role;
 
 DO $patch$
-DECLARE d text; anchor text:=$old$FROM classified
- WHERE$old$;
+DECLARE d text; anchor text:='FROM classified[[:space:]]+WHERE';
 BEGIN
  d:=pg_get_functiondef('public.eva_document_review_display_rows(text)'::regprocedure);
  IF strpos(d,'eva_review_effective_report')=0 THEN
-  IF strpos(d,anchor)=0 THEN RAISE EXCEPTION 'Review display baseline changed'; END IF;
-  EXECUTE replace(d,anchor,$new$FROM classified
+  IF d !~ anchor THEN RAISE EXCEPTION 'Review display baseline changed'; END IF;
+  EXECUTE regexp_replace(d,anchor,$new$FROM classified
  WHERE (stage NOT IN ('APPROVAL','REVISION') OR NOT EXISTS (
    SELECT 1 FROM public.eva_closing_publications p
    JOIN public.eva_assisted_closing_versions v ON v.organization_id=p.organization_id
