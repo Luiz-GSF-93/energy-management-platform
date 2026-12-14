@@ -55,7 +55,7 @@ DO $patch$
 DECLARE d text; old text:=$old$AND cv.version=(SELECT max(n.version) FROM public.eva_assisted_closing_versions n WHERE n.organization_id=p_org AND n.customer_id=u.customer_id AND n.month=cv.month AND n.report->'unitIds'?u.id)$old$;
 BEGIN
  d:=pg_get_functiondef('public.eva_flow_action(text,text,text,text,text,jsonb)'::regprocedure);
- IF strpos(d,'AND e.organization_id=p_org AND e.closing_id=n.id ORDER BY e.sequence DESC LIMIT 1')=0 THEN
+ IF strpos(d,'WHERE e.organization_id=p_org AND e.closing_id=n.id ORDER BY e.sequence DESC LIMIT 1')=0 THEN
   IF strpos(d,old)=0 THEN RAISE EXCEPTION 'Operational wake baseline changed'; END IF;
   EXECUTE replace(d,old,$new$AND cv.version=(SELECT max(n.version) FROM public.eva_assisted_closing_versions n WHERE n.organization_id=p_org AND n.customer_id=u.customer_id AND n.month=cv.month AND n.report->'unitIds'?u.id AND (SELECT e.state FROM public.eva_assisted_closing_events e WHERE e.organization_id=p_org AND e.closing_id=n.id ORDER BY e.sequence DESC LIMIT 1)='APPROVED')$new$);
  END IF;
