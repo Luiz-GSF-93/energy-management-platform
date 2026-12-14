@@ -78,7 +78,28 @@ function scenarioInput(input:unknown){
 export class BreakevenService{
  constructor(private readonly financial:FinancialSettlementsService,private readonly db:SupabaseService,private readonly licenses:LicensesService){}
 
+ private async backofficeScope(tenant: TenantContext): Promise<string | null> {
+  if (tenant.portalCustomerScope || !tenant.permissions.includes(P.ORGANIZATION_CONSUMER_UNITS_VIEW)) {
+   throw new ForbiddenException('A Inteligência Tarifária exige acesso ao Backoffice.');
+  }
+  if (tenant.accessMode === 'platform_operation') return null;
+  if (!['admin_org', 'gestor', 'operacional'].includes(tenant.role)) {
+   throw new ForbiddenException('A Inteligência Tarifária exige acesso ao Backoffice.');
+  }
+  const { data, error } = await this.db.getClient().from('organization_members')
+   .select('exclusive_customer_id').eq('organization_id', tenant.organizationId)
+   .eq('user_id', tenant.userId).eq('role_id', tenant.roleId).eq('status', 'active')
+   .eq('affiliation_type', 'internal').maybeSingle();
+  if (error || !data) throw new ForbiddenException('O vínculo interno da organização não foi confirmado.');
+  return data.exclusive_customer_id ?? null;
+ }
+
  async catalog(tenant:TenantContext){
+  await this.backofficeScope(tenant);
+  return this.entitlement(tenant);
+ }
+
+ private async entitlement(tenant:TenantContext){
   const license=await this.licenses.resolveEffectiveLicense(tenant.organizationId);
   const {data,error}=await this.db.getClient().from('tariff_intelligence_entitlements')
    .select('license_reference, enabled, starts_on, ends_on, revision').eq('organization_id',tenant.organizationId).maybeSingle();
@@ -110,12 +131,13 @@ export class BreakevenService{
  }
 
  async simulate(input:unknown,tenant:TenantContext){
-  if(!['admin_org','gestor','operacional'].includes(tenant.role)&&tenant.accessMode!=='platform_operation'){
-   throw new ForbiddenException('A simulação de contratação exige acesso ao Backoffice.');
-  }
-  const capability=await this.catalog(tenant);
+  const scopedCustomer = await this.backofficeScope(tenant);
+  const capability=await this.entitlement(tenant);
   if(!capability.enabled)throw new ForbiddenException('O módulo Inteligência Tarifária está indisponível para esta licença.');
   const {customerId,rows,goal,tax,alternatives}=scenarioInput(input);
+  if (scopedCustomer && scopedCustomer !== customerId) {
+   throw new ForbiddenException('O vínculo da organização não autoriza este cliente.');
+  }
   const dates=rows.map(row=>index(row.month)), first=Math.min(...dates);
   if(Math.max(...dates)-first>=12)throw new BadRequestException('Selecione um período de até 12 meses por simulação.');
   const parts=periodDate.formatToParts(new Date());
