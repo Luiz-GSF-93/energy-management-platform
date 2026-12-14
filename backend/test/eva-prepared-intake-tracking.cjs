@@ -7,8 +7,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),{PGlite}=requir
  CREATE TABLE documents(id text,organization_id text,customer_id text,consumer_unit_id text,reference_month date,file_verified boolean,file_hash text,document_type text);
  CREATE TABLE customers(id text,organization_id text,status text,deleted_at timestamptz);
  CREATE TABLE consumer_units(id text,organization_id text,customer_id text,status text);
- CREATE TABLE eva_assisted_closing_versions(id uuid,organization_id text,customer_id text,month text,version int,created_at timestamptz,report jsonb);
- CREATE TABLE eva_assisted_closing_events(closing_id uuid,organization_id text,sequence int,state text,note text,actor_id text);
+ CREATE TABLE eva_assisted_closing_versions(id uuid,organization_id text,customer_id text,month text,version int,created_at timestamptz,report jsonb,payload_hash text DEFAULT 'payload');
+ CREATE TABLE eva_assisted_closing_events(closing_id uuid,organization_id text,sequence int,state text,note text,actor_id text,id uuid DEFAULT '00000000-0000-4000-8000-000000000009');
+ CREATE TABLE eva_closing_publications(id uuid,organization_id text,customer_id text,closing_id uuid,source_hash text,approval_event_id uuid,created_at timestamptz);
+ CREATE TABLE eva_closing_publication_events(organization_id text,publication_id uuid,state text,sequence int);
  CREATE TABLE eva_manual_preparations(organization_id text,customer_id text,consumer_unit_id text,month text,scope_kind text,state text);
  CREATE TABLE user_profiles(id text,user_id text,organization_id text,name text,updated_at timestamptz);
  INSERT INTO customers VALUES('customer','org','ACTIVE',null);INSERT INTO consumer_units VALUES('unit','org','customer','ACTIVE');
@@ -28,13 +30,19 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),{PGlite}=requir
  assert.deepEqual(await read(),[]);
  await db.query("INSERT INTO eva_automatic_intake_events VALUES('org',$1,1,'review',$2)",[id,{diagnostic:{stage:'SOURCE_CHECK',code:'SOURCE_REVIEW_REQUIRED',cause:'HTTP_409'}}]);
  assert.equal((await read())[0].stage,'INCOMPLETE');assert.deepEqual((await read())[0].missing,['CCEE source']);
+ const published=async()=>(await db.query('select eva_intake_published_completions($1,$2::uuid[]) result',['org',[id]])).rows[0].result;
+ assert.deepEqual(await published(),[]);
+ await db.exec("UPDATE eva_assisted_closing_events SET state='APPROVED'; INSERT INTO eva_closing_publications SELECT '00000000-0000-4000-8000-000000000005',organization_id,'customer',closing_id,'payload',id,now() FROM eva_assisted_closing_events; INSERT INTO eva_closing_publication_events VALUES('org','00000000-0000-4000-8000-000000000005','PUBLISHED',1);");
+ assert.equal((await published())[0].closingId,closing);
+ await db.exec("UPDATE eva_assisted_closing_events SET state='INCOMPLETE';");
+
  await db.exec("UPDATE eva_automatic_intakes SET external=true;");assert.deepEqual(await read(),[]);
  await db.exec("UPDATE eva_automatic_intakes SET external=false;UPDATE document_ocr_jobs SET state='FAILED';");assert.deepEqual(await read(),[]);
  await db.exec("UPDATE eva_automatic_intakes SET state='UNKNOWN';");
  await db.exec("UPDATE documents SET file_hash='changed';");assert.deepEqual(await read(),[]);await db.exec("UPDATE documents SET file_hash='hash';");
  await db.exec("UPDATE eva_automatic_intakes SET lease_token='00000000-0000-4000-8000-000000000003';");assert.deepEqual(await read(),[]);await db.exec('UPDATE eva_automatic_intakes SET lease_token=null;');
  await db.exec("INSERT INTO eva_manual_preparations VALUES('org','customer','unit','2026-01','UNIT','RUNNING');");assert.deepEqual(await read(),[]);await db.exec('DELETE FROM eva_manual_preparations;');
- await db.exec("INSERT INTO eva_assisted_closing_versions SELECT '00000000-0000-4000-8000-000000000004',organization_id,customer_id,month,2,now(),jsonb_set(report,'{units,0,sourceHash}','\"new hash\"') FROM eva_assisted_closing_versions;");assert.deepEqual(await read(),[]);
+ await db.exec("INSERT INTO eva_assisted_closing_versions(id,organization_id,customer_id,month,version,created_at,report) SELECT '00000000-0000-4000-8000-000000000004',organization_id,customer_id,month,2,now(),jsonb_set(report,'{units,0,sourceHash}','\"new hash\"') FROM eva_assisted_closing_versions;");assert.deepEqual(await read(),[]);
  const authors=(await db.query('select eva_closing_event_authors($1,$2::uuid[]) result',['org',[closing]])).rows[0].result;assert.equal(authors[0].actorName,'Reviewer');assert.deepEqual((await db.query('select eva_closing_event_authors($1,$2::uuid[]) result',['foreign',[closing]])).rows[0].result,[]);
  assert.equal((await db.query('select state from eva_automatic_intakes')).rows[0].state,'UNKNOWN');
  await assert.rejects(()=>db.query('select eva_intake_prepared_completions($1,$2::uuid[])',['org',[id,id]]));
