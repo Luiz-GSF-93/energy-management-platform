@@ -159,16 +159,18 @@ export class BotReportsService {
   if(audience==='client'){
    if(!uuid(input.unitId))throw new BadRequestException('Selecione uma unidade vinculada.');
    const selected=reportPeriod(input.from,input.to);
-   if(portalQuestion(input.question,selected)){
+   const question=portalQuestion(input.question,selected);
+   const period=clientQuestionPeriod(input.from,input.to,input.question),direct=directConsumption(input.question,period);
+   const usePreparedFirst=!question||question.metric==='forecast'&&!question.outside&&question.period.from===question.period.to;
+   const prepared:any=direct&&usePreparedFirst?await this.preparedPlanning(t,input.unitId):null;
+   const answer=direct&&prepared?.preparedView?directConsumptionAnswer(prepared.currentPlanning?.find((p:any)=>p.unitId===input.unitId)?.annualComparison,direct):null;
+   if(answer)return {...answer,context:{unitName:'Unidade selecionada',period,kind:input.kind},officialSources:[]};
+   if(question){
     const ids=await resolvePortalUnits(this.db.getClient(),t,input.unitId);
     if(!ids?.length)throw new ForbiddenException('Unidade fora do acesso autorizado.');
     const directReport=await this.portalAnswer(input,t,selected,ids);
     if(directReport)return directReport;
    }
-   const period=clientQuestionPeriod(input.from,input.to,input.question),direct=directConsumption(input.question,period);
-   const prepared:any=direct?await this.preparedPlanning(t,input.unitId):null;
-   const answer=direct&&prepared?.preparedView?directConsumptionAnswer(prepared.currentPlanning?.find((p:any)=>p.unitId===input.unitId)?.annualComparison,direct):null;
-   if(answer)return {...answer,context:{unitName:'Unidade selecionada',period,kind:input.kind},officialSources:[]};
    const data=await this.client(t,period,input.unitId);
    const approved=await this.financial.portalApprovedPublications(period,t);
    portalProof={period,signature:JSON.stringify(approved.map((p:any)=>[p.meta.id,p.meta.payloadHash,p.meta.status]))};
