@@ -8,7 +8,7 @@ function money(value:unknown):bigint {
   return value.startsWith('-')?-feeCents(value.slice(1)):feeCents(value);
 }
 /** Presentation only. Never changes a published total or guesses a missing tax. */
-export function financialDetail(r:any,original:any){
+export function financialDetail(r:any,original:any,backoffice=false){
   const result:any={...original,composition:original.composition,credits:[] as any[],taxes:[] as any[],ccee:[] as any[],costBasis:'BILLED',taxNotice:'Tributos sem segregação integral demonstrada nesta publicação.'};
   const ccee=(Array.isArray(r.cceeCosts)?r.cceeCosts:[]).filter((c:any)=>{try{return c.closingHash===r.sourceHash&&c.state==='PUBLISHED'&&c.provider==='CCEE'&&c.month===r.month&&typeof c.sourceReference==='string'&&c.sourceReference.length>0&&money(c.amount)>=0n;}catch{return false;}});
   if(new Set(ccee.map((c:any)=>c.sourceReference+'|'+c.label)).size!==ccee.length)throw Error('Ambiguous CCEE cost source');
@@ -39,7 +39,11 @@ export function financialDetail(r:any,original:any){
     for(const c of publishedItems){
       if(typeof c.id!=='string'||!c.id||!['COST','CREDIT'].includes(c.effect)||typeof c.source!=='string'||!c.source.trim()||['SUPPLIER_INVOICE','SUPPLIER_EXTRA_ENERGY'].includes(c.category)||money(c.amount)<0n)throw Error();
       const key=c.category==='CCEE_ESTIMATED'?'ccee-estimated':c.category==='CCEE'?'ccee-published':c.category==='TAX'?'tax-published':'other-published',label=c.category==='CCEE_ESTIMATED'?'CCEE · estimativa publicada':c.category==='CCEE'?'CCEE · encargos e ajustes publicados':c.category==='TAX'?'Tributos adicionais publicados':'Outros custos publicados';
-      const before=publishedGroups.get(key);publishedGroups.set(key,{key,label,amount:(before?.amount??0n)+(c.effect==='CREDIT'?-money(c.amount):money(c.amount))});
+      const explicitIcms=backoffice&&c.category==='TAX'&&c.effect==='COST'&&typeof c.label==='string'&&/^ICMS(?:\s|[-·]|$)/i.test(c.label.trim());
+      const groupKey=explicitIcms?'icmsAdditionalAmount':key;
+      const groupLabel=explicitIcms?'ICMS adicional demonstrado':label;
+      const before=publishedGroups.get(groupKey);
+      publishedGroups.set(groupKey,{key:groupKey,label:groupLabel,amount:(before?.amount??0n)+(c.effect==='CREDIT'?-money(c.amount):money(c.amount))});
     }
   }catch{publishedCostsValid=false;publishedGroups.clear();}
   const publishedTotal=[...publishedGroups.values()].reduce((n,c)=>n+c.amount,0n);
