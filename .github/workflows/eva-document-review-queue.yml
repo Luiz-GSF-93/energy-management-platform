@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/eva-document-review-queue.yml'
+      - '.github/ci/fixtures/eva-prepared-intake.patch'
       - 'backend/src/modules/portal-workspace/automatic-intake.service*'
       - 'backend/src/modules/ocr/eva-assisted-closing.service*'
       - 'backend/src/common/services/read-deadline.ts'
@@ -41,6 +42,10 @@ jobs:
           persist-credentials: false
       - name: Prepare locked dependencies and fixture images
         run: python3 .github/ci/legacy-isolation.py prepare --node 24 --key eva-document-review-queue-queue --fixture none --modules backend frontend
+      - name: Provision the EVA test fixture in the disposable checkout
+        run: |
+          git -C "$RUNNER_TEMP/energyos-legacy-eva-document-review-queue-queue/src" apply \
+            "$GITHUB_WORKSPACE/.github/ci/fixtures/eva-prepared-intake.patch"
       - run: |
           node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/modules/ocr/eva-document-review.service.spec.ts src/modules/ocr/eva-manual-preparation.spec.ts src/modules/operations/operations.service.spec.ts src/modules/portal-workspace/automatic-intake.service.spec.ts src/modules/ocr/eva-assisted-closing.service.spec.ts
         working-directory: backend
