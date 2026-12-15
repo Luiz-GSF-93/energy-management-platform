@@ -224,7 +224,9 @@ export class FinancialSettlementsService {
    const consolidated=d.from===year+'-01'&&d.to.startsWith(year+'-')&&!d.customerId&&!d.unitId&&!d.compareFrom&&!d.compareTo&&!d.compareUnitId;
    await this.allowed(t,P.DOCUMENTS_REPORTS_VIEW);
    const prepared=await this.backofficePrepared.read(t,year,d,consolidated);
-   if(prepared)return prepared as Awaited<ReturnType<FinancialSettlementsService['liveReports']>>;
+   if(prepared&&prepared.publishedMeasurementsVersion===1){
+    return prepared as Awaited<ReturnType<FinancialSettlementsService['liveReports']>>;
+   }
   }
   return this.liveReports(input,t);
  }
@@ -249,6 +251,22 @@ export class FinancialSettlementsService {
    for(const row of original.publications){const p=await loadPublication(row.id);if(p.first.financial_hash!==row.payloadHash||p.first.status!=='PUBLISHED')throw new ConflictException('A publicação mudou durante a consulta.');legacy.push({meta:this.summary(p.first),financial:p.payload.financial,preparations:p.payload.preparations,customerName:row.customerName,reservations:p.payload.reservations});}
    const selected=latestPublications([...legacy,...eva]);
    const data=financialAnalytics(t.organizationId,period,selected,unitId);
+   if(selected.some(p=>p.meta.origin==='EVA_APPROVED'&&(!unitId||p.financial.units.some((u:any)=>u.id===unitId)))){
+    const facts=await this.client().rpc('read_backoffice_published_measurements',{
+     p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_platform:t.accessMode==='platform_operation',
+     p_from:from,p_to:to,p_customer:d.customerId??null,p_unit:unitId??null,
+    });
+    this.fail(facts.error);
+    if(!Array.isArray(facts.data))throw new InternalServerErrorException('Medições publicadas indisponíveis.');
+    type PublishedMeasurements={publicationId:string;unitId:string;month:string;sourceHash:string;measurements:Record<string,string>};
+    const byPublication=new Map<string,PublishedMeasurements>(facts.data.map((fact:PublishedMeasurements)=>[JSON.stringify([fact.publicationId,fact.unitId]),fact]));
+    if(byPublication.size!==facts.data.length)throw new ConflictException('Medições publicadas duplicadas.');
+    for(const invoice of data.invoices){
+     const fact=byPublication.get(JSON.stringify([invoice.groupId,invoice.unitId]));
+     if(!fact||fact.unitId!==invoice.unitId||fact.month!==invoice.month||fact.sourceHash!==invoice.payloadHash)continue;
+     invoice.measurements??={id:invoice.groupId,version:invoice.version,source:'Medição do fechamento aprovado e publicado pela EVA',measurements:fact.measurements,billedDemand:null};
+    }
+   }
    let breakeven;
    if(process.env.PORTAL_FINANCIAL_DETAIL_V2_ENABLED==='true'&&eva.length){
     const componentRows:any[]=[];
@@ -275,7 +293,7 @@ export class FinancialSettlementsService {
   for(const p of primary.eva){if(d.unitId&&!p.financial.units.some((u:any)=>u.id===d.unitId))continue;const snapshot=financialAnalytics(t.organizationId,primary.period,[p],d.unitId);history.push({...p.meta,customerName:p.customerName,amounts:snapshot.totals,current:selected.has(p.meta.id),reservations:p.reservations} as any);}
   const signature=(items:any[])=>JSON.stringify(items.map(p=>[p.meta.id,p.meta.payloadHash,p.meta.publishedAt,p.meta.status]));
   for(const result of [primary,comparison].filter(Boolean))if(signature(result!.eva)!==signature(await this.evaPublications(result!.period,t)))throw new ConflictException('As publicações mudaram durante a consulta. Atualize o painel.');
-  return {...base,primary:primary.data,comparison:comparison?.data??null,comparisonResult:comparison?compareFinancialAnalytics(primary.data,comparison.data):null,history,mode:'PUBLISHED_REPORTS'};
+  return {...base,primary:primary.data,comparison:comparison?.data??null,comparisonResult:comparison?compareFinancialAnalytics(primary.data,comparison.data):null,history,mode:'PUBLISHED_REPORTS',publishedMeasurementsVersion:1};
  }
  private async portalMember(t:TenantContext){
   if(!t.organizationId||!t.userId)throw new UnauthorizedException('Contexto organizacional ausente.');

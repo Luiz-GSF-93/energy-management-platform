@@ -43,6 +43,16 @@ const shiftMonth=(month:string,delta:number)=>{
  return monthKey(date);
 };
 const measure=(invoice:Invoice|undefined,field:string)=>invoice?.measurements?.measurements[field]??null;
+function sumPublishedConsumption(invoices:Invoice[],field:string){
+ const values=invoices.map(row=>measure(row,field)).filter((value):value is string=>value!=null&&/^\d+(\.\d{1,9})?$/.test(value));
+ if(!values.length)return null;
+ const scale=BigInt(1_000_000_000);
+ const total=values.reduce((sum,value)=>{
+  const [whole,decimals='']=value.split('.');
+  return sum+BigInt(whole)*scale+BigInt(decimals.padEnd(9,'0'));
+ },BigInt(0));
+ return (total/scale)+'.'+(total%scale).toString().padStart(9,'0');
+}
 const billed=(invoice:Invoice|undefined,key:typeof demandPosts[number]['key'])=>invoice?.measurements?.billedDemand?.ACL?.[key]??null;
 const identity=(invoice:Invoice)=>invoice.groupId+'|'+invoice.unitId;
 const invoiceDocument=(invoice:Invoice|undefined)=>invoice?.scenarios?.find(scenario=>scenario.scenario==='ACL')?.invoiceReconciliation??null;
@@ -69,7 +79,7 @@ export default function FinancialInvoiceReport({organizationId,organizationName,
  const [historyState,setHistoryState]=useState<'loading'|'ready'|'error'>('loading');
  const [tab,setTab]=useState<DetailTab>('demand');
  const [demandContext,setDemandContext]=useState<{key:string;data:Awaited<ReturnType<typeof readInvoiceDemand>>}|null>(null);
- const [postChoice,setPostChoice]=useState<typeof demandPosts[number]['key']>('single');
+ const [postChoice,setPostChoice]=useState<typeof demandPosts[number]['key']|null>(null);
  const [consumptionChoice,setConsumptionChoice]=useState('consumptionTotal');
  const panelId=useId();
 
@@ -81,19 +91,6 @@ export default function FinancialInvoiceReport({organizationId,organizationName,
    setMonthly(result);
    setKnownUnits(previous=>Array.from(new Map([...previous,...result.primary.units].map(unit=>[unit.id,unit])).values()));
    setKnownCustomers(previous=>Array.from(new Map([...previous,...result.primary.publications.map(pub=>({id:pub.customerId,name:pub.customerName}))].map(customer=>[customer.id,customer])).values()));
-   const selectedUnit=result.primary.invoices.length===1?result.primary.invoices[0].unitId:unitId;
-   if(!selectedUnit){setHistoryState('ready');return;}
-   const start=shiftMonth(month,-11);
-   readFinancialReport(organizationId,{from:start,to:month,customerId,unitId:selectedUnit},controller.signal).then(history=>{
-    if(controller.signal.aborted)return;
-    const selected=result.primary.invoices.find(invoice=>invoice.unitId===selectedUnit);
-    const last=history.primary.invoices.find(invoice=>invoice.month===month&&invoice.unitId===selectedUnit);
-    if(selected&&last&&(identity(last)!==identity(selected)||last.payloadHash!==selected.payloadHash)){
-     setHistoryState('error');return;
-    }
-    setHistorical(history);
-    setHistoryState('ready');
-   }).catch(()=>{if(!controller.signal.aborted)setHistoryState('error');});
   }).catch(cause=>{
    if(!controller.signal.aborted)setError(cause instanceof Error?cause.message:'Não foi possível consultar a competência.');
   }).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
@@ -104,6 +101,27 @@ export default function FinancialInvoiceReport({organizationId,organizationName,
  const invoices=confirmed?.primary.invoices??[];
  const invoice=invoices.length===1?invoices[0]:undefined;
  const currentMonth=confirmed?.primary.period.to;
+ const demandView=tab==='demand';
+ const historyUnit=request.unitId||(demandView?invoice?.unitId??'':'');
+ const year=request.month.slice(0,4);
+ const historyFrom=year+'-01';
+ const historyTo=year+'-12';
+ useEffect(()=>{
+  if(!confirmed)return;
+  if(demandView&&!historyUnit){setHistoryState('ready');return;}
+  const controller=new AbortController();
+  setHistoryState('loading');
+  readFinancialReport(organizationId,{from:historyFrom,to:historyTo,customerId:request.customerId,unitId:historyUnit},controller.signal).then(result=>{
+   if(controller.signal.aborted)return;
+   const sameMonth=result.primary.invoices.find(row=>row.month===request.month&&row.unitId===invoice?.unitId);
+   if(invoice&&(!sameMonth||identity(sameMonth)!==identity(invoice)||sameMonth.payloadHash!==invoice.payloadHash)){
+    setHistoryState('error');return;
+   }
+   setHistorical(result);
+   setHistoryState('ready');
+  }).catch(()=>{if(!controller.signal.aborted)setHistoryState('error');});
+  return ()=>controller.abort();
+ },[confirmed,demandView,historyUnit,historyFrom,historyTo,invoice,organizationId,request]);
  const scopedUnit=invoice?knownUnits.find(unit=>unit.id===invoice.unitId):undefined;
  const scopeKey=scopedUnit?JSON.stringify([organizationId,scopedUnit.id,scopedUnit.customerId,canViewDemandHistory]):'';
  useEffect(()=>{
@@ -115,18 +133,23 @@ export default function FinancialInvoiceReport({organizationId,organizationName,
   return ()=>controller.abort();
  },[tab,scopedUnit,organizationId,canViewUnits,canViewDemandHistory,scopeKey]);
  const demandSource=canViewUnits&&demandContext?.key===scopeKey?demandContext.data:null;
- const history=historical?.organizationId===organizationId?historical.primary:null;
+ const history=historical?.organizationId===organizationId&&historical.primary.period.unitId===(historyUnit||null)
+  &&historical.primary.period.from===historyFrom&&historical.primary.period.to===historyTo
+  &&historical.primary.period.customerId===(request.customerId||null)?historical.primary:null;
  const pending=draft.month!==request.month||draft.customerId!==request.customerId||draft.unitId!==request.unitId;
  const monthValid=/^\d{4}-(0[1-9]|1[0-2])$/.test(draft.month);
  const submit=(event:FormEvent)=>{
   event.preventDefault();
   if(!monthValid||(loading&&!pending))return;
-  setMonthly(null);setHistorical(null);setError('');setLoading(true);setHistoryState('loading');
+  setMonthly(null);setHistorical(null);setError('');setLoading(true);setHistoryState('loading');setPostChoice(null);
   setRequest(previous=>({...draft,revision:previous.revision+1}));
  };
  const seriesInvoices=history?.invoices??(invoice?[invoice]:[]);
  const availablePosts=demandPosts.filter(post=>seriesInvoices.some(row=>measure(row,post.measurement)!=null||billed(row,post.key)!=null));
- const post=availablePosts.find(value=>value.key===postChoice)??availablePosts[0]??demandPosts[0];
+ const post=availablePosts.find(value=>value.key===postChoice)
+  ??availablePosts.find(value=>measure(invoice,value.measurement)!=null)
+  ??availablePosts.find(value=>seriesInvoices.some(row=>measure(row,value.measurement)!=null))
+  ??availablePosts[0]??demandPosts[0];
  const consumption=consumptions.find(value=>value.key===consumptionChoice)??consumptions[0];
  const historyByMonth=new Map(seriesInvoices.map(row=>[row.month,row]));
  if(invoice)historyByMonth.set(invoice.month,invoice);
@@ -140,6 +163,12 @@ export default function FinancialInvoiceReport({organizationId,organizationName,
   .filter(row=>(!draft.unitId||row.unitId===draft.unitId)&&(!draft.customerId||knownUnits.some(unit=>unit.id===row.unitId&&unit.customerId===draft.customerId))).map(row=>row.month))).sort().reverse();
  const monthlyFigures=confirmed?.primary;
  const historicalOptions=history?.months.map(row=>row.month)??(currentMonth?[currentMonth]:[]);
+ const consumptionByMonth=new Map<string,Invoice[]>();
+ for(const row of history?.invoices??invoices){
+  const month=consumptionByMonth.get(row.month)??[];
+  month.push(row);
+  consumptionByMonth.set(row.month,month);
+ }
  const totals=monthlyFigures?.totals;
  const activeTab=tabs.find(([value])=>value===tab)?.[1];
  const fiscal=monthlyFigures?.composition;
@@ -187,7 +216,7 @@ export default function FinancialInvoiceReport({organizationId,organizationName,
 
   <div className={styles.indicators} aria-label="Indicadores da competência">
    <Indicator label="Valor da fatura" value={financialDisplay(document?.total??null)}/>
-   <Indicator label="Consumo registrado" value={measurementValue(measure(invoice,'consumptionTotal'),'kWh')} tone="cyan"/>
+   <Indicator label="Consumo registrado" value={measurementValue(sumPublishedConsumption(invoices,'consumptionTotal'),'kWh')} tone="cyan"/>
    <Indicator label={'Demanda registrada · '+post.label} value={measurementValue(demandLabel,'kW')} tone="cyan"/>
    <Indicator label={contractedLabel+(contracted==null&&contractedCurrent!=null?' · cadastro atual':'')} value={measurementValue(contracted??contractedCurrent,'kW')} tone="violet"/>
   </div>
@@ -200,13 +229,13 @@ export default function FinancialInvoiceReport({organizationId,organizationName,
    {tab==='demand'?<div className={styles.board}>
     <section className={styles.card}>
      <header><div><h2>Histórico de demanda</h2><p>Registrada, contratada e faturada no ACL · kW</p></div>
-      {availablePosts.length>1?<label>Posto <select value={post.key} onChange={event=>setPostChoice(event.target.value as typeof postChoice)}>
+      {availablePosts.length>1?<label>Posto <select value={post.key} onChange={event=>setPostChoice(event.target.value as typeof demandPosts[number]['key'])}>
        {availablePosts.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}
       </select></label>:<span>{availablePosts[0]?.label??''}</span>}
      </header>
      <InvoiceTrend title="Demanda por competência" description="Demanda registrada e faturada são séries distintas. Meses sem medição ficam sem marca." unit="kW" demand referenceMonth={currentMonth??''}
       months={historicalOptions.map(month=>({month,demandMeasured:measure(historyByMonth.get(month),post.measurement),demandContracted:contractDemandInMonth(demandSource?.periods??[],month,post.key),demandBilled:billed(historyByMonth.get(month),post.key)}))}/>
-     {historyState==='loading'&&invoice?<p role="status">Consultando histórico de demanda…</p>:null}
+     {historyState==='loading'&&historyUnit?<p role="status">Consultando histórico de demanda…</p>:null}
      {historyState==='error'?<p role="status">Histórico indisponível ou com versão divergente. Consulte novamente para atualizar.</p>:null}
     </section>
     <section className={styles.card}>
@@ -225,13 +254,13 @@ export default function FinancialInvoiceReport({organizationId,organizationName,
      <label>Série <select value={consumption.key} onChange={event=>setConsumptionChoice(event.target.value)}>
       {consumptions.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}
      </select></label></header>
-     <InvoiceTrend title={consumption.label} description="Leituras validadas na versão publicada da fatura." unit={consumption.unit} referenceMonth={currentMonth??''}
-      months={historicalOptions.map(month=>({month,consumption:measure(historyByMonth.get(month),consumption.key)}))}/>
-     {historyState==='loading'&&invoice?<p role="status">Consultando histórico de consumo…</p>:null}
+     <InvoiceTrend title={consumption.label} description={request.unitId?"Leituras validadas na versão publicada da fatura.":"Soma das leituras publicadas disponíveis por competência. Meses sem leitura ficam sem marca."} unit={consumption.unit} referenceMonth={currentMonth??''}
+      months={historicalOptions.map(month=>({month,consumption:sumPublishedConsumption(consumptionByMonth.get(month)??[],consumption.key)}))}/>
+     {historyState==='loading'&&confirmed?<p role="status">Consultando histórico de consumo…</p>:null}
      {historyState==='error'?<p role="status">Histórico de consumo indisponível. Consulte novamente.</p>:null}
     </section>
     <section className={styles.card}><h2>Consumo da competência</h2><dl className={styles.readings}>
-     {consumptions.map(item=><div key={item.key}><dt>{item.label}</dt><dd>{measurementValue(measure(invoice,item.key),item.unit)}</dd></div>)}
+     {consumptions.map(item=><div key={item.key}><dt>{item.label}</dt><dd>{measurementValue(sumPublishedConsumption(invoices,item.key),item.unit)}</dd></div>)}
     </dl></section>
    </div>:null}
    {tab==='costs'?<div className={styles.board}>
