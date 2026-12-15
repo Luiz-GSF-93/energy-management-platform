@@ -20,25 +20,33 @@ permissions:
 jobs:
   authorization-quota-and-ui:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          node-version: '24'
-      - run: npm ci --ignore-scripts
+          persist-credentials: false
+      - name: Prepare locked dependencies and fixture images
+        run: python3 .github/ci/legacy-isolation.py prepare --node 24 --key central-support-authorization-quota-and-ui --fixture none --modules backend frontend --jsdom
+      - run: |
+          node node_modules/jest/bin/jest.js --runInBand src/modules/platform-workflows
         working-directory: backend
-      - run: node node_modules/jest/bin/jest.js --runInBand src/modules/platform-workflows
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key central-support-authorization-quota-and-ui --fixture none --step {0}
+      - run: |
+          node test/database/central-support.test.mjs && node test/database/central-support-threads.test.mjs
         working-directory: backend
-      - run: node test/database/central-support.test.mjs && node test/database/central-support-threads.test.mjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key central-support-authorization-quota-and-ui --fixture none --step {0}
+      - run: |
+          npm run build
         working-directory: backend
-      - run: npm run build
-        working-directory: backend
-      - run: npm ci --ignore-scripts
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key central-support-authorization-quota-and-ui --fixture none --step {0}
+      - run: |
+          node test/central-support.cjs && node test/central-support-platform.cjs && node test/central-support-thread.cjs
         working-directory: frontend
-      - run: npm install --no-save --package-lock=false --ignore-scripts jsdom@26.1.0
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key central-support-authorization-quota-and-ui --fixture none --step {0}
+      - run: |
+          npm run build -- --webpack
         working-directory: frontend
-      - run: node test/central-support.cjs && node test/central-support-platform.cjs && node test/central-support-thread.cjs
-        working-directory: frontend
-      - run: npm run build -- --webpack
-        working-directory: frontend
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key central-support-authorization-quota-and-ui --fixture none --step {0}
+      - name: Remove disposable fixture and working copy
+        if: ${{ always() }}
+        run: python3 .github/ci/legacy-isolation.py cleanup --node 24 --key central-support-authorization-quota-and-ui --fixture none

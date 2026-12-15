@@ -42,29 +42,45 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          node-version: 22
-      - run: npm ci
+          persist-credentials: false
+      - name: Prepare locked dependencies and fixture images
+        run: python3 .github/ci/legacy-isolation.py prepare --node 22 --key trading-approvals-backend --fixture none --modules backend
+      - run: |
+          npm test -- --runInBand --runTestsByPath src/modules/trading-hub/trading-client-monitor.service.spec.ts src/modules/trading-hub/trading-client-monitor.model.spec.ts src/modules/trading-hub/trading-supply.spec.ts src/modules/trading-hub/trading-invitation-facts.spec.ts src/modules/ocr/eva-unit-fees.spec.ts src/modules/trading-hub/trading-mail-budget.spec.ts src/modules/trading-hub/trading-terms.spec.ts src/modules/trading-hub/trading-communication.spec.ts src/modules/trading-hub/trading-workflow.spec.ts src/modules/trading-hub/trading.spec.ts src/modules/trading-hub/trading-portal.spec.ts src/modules/trading-hub/trading-resend.spec.ts src/modules/trading-hub/trading-mail.spec.ts src/modules/trading-hub/trading-email-template.spec.ts
         working-directory: backend
-      - run: npm test -- --runInBand --runTestsByPath src/modules/trading-hub/trading-client-monitor.service.spec.ts src/modules/trading-hub/trading-client-monitor.model.spec.ts src/modules/trading-hub/trading-supply.spec.ts src/modules/trading-hub/trading-invitation-facts.spec.ts src/modules/ocr/eva-unit-fees.spec.ts src/modules/trading-hub/trading-mail-budget.spec.ts src/modules/trading-hub/trading-terms.spec.ts src/modules/trading-hub/trading-communication.spec.ts src/modules/trading-hub/trading-workflow.spec.ts src/modules/trading-hub/trading.spec.ts src/modules/trading-hub/trading-portal.spec.ts src/modules/trading-hub/trading-resend.spec.ts src/modules/trading-hub/trading-mail.spec.ts src/modules/trading-hub/trading-email-template.spec.ts
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 22 --key trading-approvals-backend --fixture none --step {0}
+      - run: |
+          node test/database/owner-verified-publications.test.mjs && node test/database/trading-client-monitor.test.mjs && node test/database/trading-supply.test.mjs && node test/database/trading-workflow.test.mjs && node test/database/trading-quotes.test.mjs && node test/database/trading-workflow-expiry.test.mjs
         working-directory: backend
-      - run: node test/database/owner-verified-publications.test.mjs && node test/database/trading-client-monitor.test.mjs && node test/database/trading-supply.test.mjs && node test/database/trading-workflow.test.mjs && node test/database/trading-quotes.test.mjs && node test/database/trading-workflow-expiry.test.mjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 22 --key trading-approvals-backend --fixture none --step {0}
+      - run: |
+          npm run build && node test/database/verify-management-allocations.mjs && node test/database/verify-management-defaults.mjs
         working-directory: backend
-      - run: npm run build && node test/database/verify-management-allocations.mjs && node test/database/verify-management-defaults.mjs
-        working-directory: backend
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 22 --key trading-approvals-backend --fixture none --step {0}
+      - name: Remove disposable fixture and working copy
+        if: ${{ always() }}
+        run: python3 .github/ci/legacy-isolation.py cleanup --node 22 --key trading-approvals-backend --fixture none
   frontend:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          node-version: 22
-      - run: npm ci
+          persist-credentials: false
+      - name: Prepare locked dependencies and fixture images
+        run: python3 .github/ci/legacy-isolation.py prepare --node 22 --key trading-approvals-frontend --fixture none --modules frontend
+      - run: |
+          node test/trading-client-monitor.cjs && node test/trading-approvals.cjs && node test/trading-quotation-experience.cjs && node test/trading-analysis.cjs && node test/trading-supply.cjs && node test/trading-required-fields.cjs && node test/trading-matrix-review.cjs && node test/trading-invitation-summary.cjs
         working-directory: frontend
-      - run: node test/trading-client-monitor.cjs && node test/trading-approvals.cjs && node test/trading-quotation-experience.cjs && node test/trading-analysis.cjs && node test/trading-supply.cjs && node test/trading-required-fields.cjs && node test/trading-matrix-review.cjs && node test/trading-invitation-summary.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 22 --key trading-approvals-frontend --fixture none --step {0}
+      - run: |
+          npm run build -- --webpack
         working-directory: frontend
-      - run: npm run build -- --webpack
-        working-directory: frontend
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 22 --key trading-approvals-frontend --fixture none --step {0}
+      - name: Remove disposable fixture and working copy
+        if: ${{ always() }}
+        run: python3 .github/ci/legacy-isolation.py cleanup --node 22 --key trading-approvals-frontend --fixture none

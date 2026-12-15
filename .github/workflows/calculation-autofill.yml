@@ -154,107 +154,151 @@ permissions:
 jobs:
   private-validation:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:17.6
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ['55484:5432']
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          node-version: '24'
-      - run: npm ci --ignore-scripts
+          persist-credentials: false
+      - name: Prepare locked dependencies and fixture images
+        run: python3 .github/ci/legacy-isolation.py prepare --node 24 --key calculation-autofill-private-validation --fixture calculation --modules backend frontend
+      - run: |
+          node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/modules/ocr/closing-coordination.spec.ts src/modules/ocr/eva-unit-fees.spec.ts
         working-directory: backend
-      - run: node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/modules/ocr/closing-coordination.spec.ts src/modules/ocr/eva-unit-fees.spec.ts
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/modules/ocr/invoice-field-review.spec.ts src/modules/ocr/cpfl-reconciliation.spec.ts src/modules/contracts/services/eva-approved-publications.spec.ts src/modules/contracts/services/financial-reports.spec.ts src/modules/bot-reports/bot-reports.service.spec.ts src/modules/bot-reports/client-report-sources.spec.ts src/modules/ocr/azure-backoffice-ai.connector.spec.ts src/modules/ocr/backoffice-ai.service.spec.ts src/modules/ocr/cpfl-tax-repeat.spec.ts src/modules/ocr/eva-global-model.spec.ts src/modules/ocr/cpfl-paulista-layout.spec.ts src/modules/ocr/cpfl-credit-magnitudes.spec.ts src/modules/ocr/cpfl-credit-subtotal.spec.ts src/modules/ocr/cpfl-amount-only-billing.spec.ts src/modules/ocr/invoice-comparison-v2.spec.ts src/modules/ocr/invoice-component-tax-v3.spec.ts src/modules/portal-insights/portal-financial-detail.spec.ts src/modules/portal-insights/portal-insights.model.spec.ts src/modules/ocr/eva-tariff-workbench.model.spec.ts src/modules/ocr/eva-tariff-workbench.service.spec.ts src/modules/ocr/eva-closing-dialogue.service.spec.ts src/modules/ocr/eva-closing-context.spec.ts src/modules/ocr/eva-closing-changes.model.spec.ts src/modules/ocr/eva-closing-changes.service.spec.ts src/modules/ocr/eva-preparation-policy.spec.ts src/modules/ocr/eva-assisted-closing.model.spec.ts src/modules/ocr/eva-assisted-closing.service.spec.ts src/modules/ocr/calculation-operational-proposal.spec.ts src/modules/ocr/calculation-autofill.spec.ts src/modules/ocr/calculation-autofill-reconciliation.spec.ts src/modules/operations/eva-invoice-attention.spec.ts src/modules/operations/operations.service.spec.ts src/modules/ocr/bot-energy-agenda.service.spec.ts src/modules/ocr/ccee-cost-estimate.spec.ts src/modules/ocr/supplier-invoice-proposal.spec.ts src/modules/ocr/supplier-invoice-evidence.spec.ts src/modules/ocr/supplier-invoice-proposal.spec.ts src/modules/ocr/ocr-preparation-diagnostics.spec.ts src/modules/ocr/ccee-preparation.integration.spec.ts src/modules/ocr/contract-closing-draft.spec.ts src/modules/ocr/monthly-supplier-mode.spec.ts src/modules/ocr/documented-tariff-period.spec.ts src/modules/ocr/documented-supplier-settlement.spec.ts src/modules/ocr/historical-cpfl-evidence.spec.ts src/modules/ocr/source-preparation-v3.spec.ts src/modules/ocr/source-preparation.service.spec.ts src/modules/ocr/ocr-assistant.service.spec.ts src/modules/ocr/ocr-assistant-progress.service.spec.ts src/modules/portal-workspace/portal-workers.spec.ts src/modules/ocr/cpfl-tax-reconciliation.spec.ts src/modules/ocr/invoice-identity-preflight.spec.ts src/modules/ocr/ocr-resolution.service.spec.ts src/modules/ocr/ocr-autofill.spec.ts src/modules/ocr/ocr-autofill.service.spec.ts src/modules/contracts/services/contract-supplier-cost.spec.ts src/modules/contracts/services/management-fee.spec.ts src/modules/contracts/services/fee-adjustment.spec.ts src/modules/contracts/services/preparation.spec.ts src/modules/contracts/services/tariff-library-plan.spec.ts src/modules/contracts/services/tax-memory.spec.ts src/modules/contracts/services/tariff-library.service.spec.ts src/modules/contracts/services/monthly-inputs-ocr-edit.spec.ts src/modules/documents/services/document-pdf-admission.spec.ts src/modules/documents/services/documents.upload.spec.ts src/modules/documents/controllers/documents.upload-http.spec.ts
         working-directory: backend
-      - run: node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/modules/ocr/invoice-field-review.spec.ts src/modules/ocr/cpfl-reconciliation.spec.ts src/modules/contracts/services/eva-approved-publications.spec.ts src/modules/contracts/services/financial-reports.spec.ts src/modules/bot-reports/bot-reports.service.spec.ts src/modules/bot-reports/client-report-sources.spec.ts src/modules/ocr/azure-backoffice-ai.connector.spec.ts src/modules/ocr/backoffice-ai.service.spec.ts src/modules/ocr/cpfl-tax-repeat.spec.ts src/modules/ocr/eva-global-model.spec.ts src/modules/ocr/cpfl-paulista-layout.spec.ts src/modules/ocr/cpfl-credit-magnitudes.spec.ts src/modules/ocr/cpfl-credit-subtotal.spec.ts src/modules/ocr/cpfl-amount-only-billing.spec.ts src/modules/ocr/invoice-comparison-v2.spec.ts src/modules/ocr/invoice-component-tax-v3.spec.ts src/modules/portal-insights/portal-financial-detail.spec.ts src/modules/portal-insights/portal-insights.model.spec.ts src/modules/ocr/eva-tariff-workbench.model.spec.ts src/modules/ocr/eva-tariff-workbench.service.spec.ts src/modules/ocr/eva-closing-dialogue.service.spec.ts src/modules/ocr/eva-closing-context.spec.ts src/modules/ocr/eva-closing-changes.model.spec.ts src/modules/ocr/eva-closing-changes.service.spec.ts src/modules/ocr/eva-preparation-policy.spec.ts src/modules/ocr/eva-assisted-closing.model.spec.ts src/modules/ocr/eva-assisted-closing.service.spec.ts src/modules/ocr/calculation-operational-proposal.spec.ts src/modules/ocr/calculation-autofill.spec.ts src/modules/ocr/calculation-autofill-reconciliation.spec.ts src/modules/operations/eva-invoice-attention.spec.ts src/modules/operations/operations.service.spec.ts src/modules/ocr/bot-energy-agenda.service.spec.ts src/modules/ocr/ccee-cost-estimate.spec.ts src/modules/ocr/supplier-invoice-proposal.spec.ts src/modules/ocr/supplier-invoice-evidence.spec.ts src/modules/ocr/supplier-invoice-proposal.spec.ts src/modules/ocr/ocr-preparation-diagnostics.spec.ts src/modules/ocr/ccee-preparation.integration.spec.ts src/modules/ocr/contract-closing-draft.spec.ts src/modules/ocr/monthly-supplier-mode.spec.ts src/modules/ocr/documented-tariff-period.spec.ts src/modules/ocr/documented-supplier-settlement.spec.ts src/modules/ocr/historical-cpfl-evidence.spec.ts src/modules/ocr/source-preparation-v3.spec.ts src/modules/ocr/source-preparation.service.spec.ts src/modules/ocr/ocr-assistant.service.spec.ts src/modules/ocr/ocr-assistant-progress.service.spec.ts src/modules/portal-workspace/portal-workers.spec.ts src/modules/ocr/cpfl-tax-reconciliation.spec.ts src/modules/ocr/invoice-identity-preflight.spec.ts src/modules/ocr/ocr-resolution.service.spec.ts src/modules/ocr/ocr-autofill.spec.ts src/modules/ocr/ocr-autofill.service.spec.ts src/modules/contracts/services/contract-supplier-cost.spec.ts src/modules/contracts/services/management-fee.spec.ts src/modules/contracts/services/fee-adjustment.spec.ts src/modules/contracts/services/preparation.spec.ts src/modules/contracts/services/tariff-library-plan.spec.ts src/modules/contracts/services/tax-memory.spec.ts src/modules/contracts/services/tariff-library.service.spec.ts src/modules/contracts/services/monthly-inputs-ocr-edit.spec.ts src/modules/documents/services/document-pdf-admission.spec.ts src/modules/documents/services/documents.upload.spec.ts src/modules/documents/controllers/documents.upload-http.spec.ts
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/modules/portal-workspace/automatic-intake-triage.spec.ts src/modules/portal-workspace/automatic-intake-context.spec.ts src/modules/portal-workspace/automatic-intake.worker.spec.ts src/modules/portal-workspace/automatic-intake.service.spec.ts
         working-directory: backend
-      - run: node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/modules/portal-workspace/automatic-intake-triage.spec.ts src/modules/portal-workspace/automatic-intake-context.spec.ts src/modules/portal-workspace/automatic-intake.worker.spec.ts src/modules/portal-workspace/automatic-intake.service.spec.ts
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/financial-capture-filter.cjs
         working-directory: backend
-      - run: node test/financial-capture-filter.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/eva-closing-rpc-budget.cjs
         working-directory: backend
-      - run: node test/eva-closing-rpc-budget.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/eva-automatic-intake.cjs
         working-directory: backend
-      - run: node test/eva-automatic-intake.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/eva-intake-published-completion.cjs
         working-directory: backend
-      - run: node test/eva-intake-published-completion.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/documented-settlements.cjs
         working-directory: backend
-      - run: node test/documented-settlements.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/modules/ocr/ocr-identity-resume.spec.ts src/modules/ocr/ocr-navigation-context.spec.ts src/modules/ocr/invoice-identity-with-history.spec.ts src/modules/ocr/ocr.worker.spec.ts src/modules/licenses/services/licenses.service.spec.ts src/modules/ocr/ocr-calculation-context.service.spec.ts
         working-directory: backend
-      - run: node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/modules/ocr/ocr-identity-resume.spec.ts src/modules/ocr/ocr-navigation-context.spec.ts src/modules/ocr/invoice-identity-with-history.spec.ts src/modules/ocr/ocr.worker.spec.ts src/modules/licenses/services/licenses.service.spec.ts src/modules/ocr/ocr-calculation-context.service.spec.ts
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/ocr-audited-installation.cjs
         working-directory: backend
-      - run: node test/ocr-audited-installation.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          npm run build
         working-directory: backend
-      - run: npm run build
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/eva-approved-publications.cjs
         working-directory: backend
-      - run: node test/eva-approved-publications.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/eva-tariff-workbench.cjs
         working-directory: backend
-      - run: node test/eva-tariff-workbench.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/eva-closing-changes.cjs
         working-directory: backend
-      - run: node test/eva-closing-changes.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/eva-assisted-closing.cjs
         working-directory: backend
-      - run: node test/eva-assisted-closing.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          npx jest --runInBand contract-index-memory
         working-directory: backend
-      - run: npx jest --runInBand contract-index-memory
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/contract-index-memory.cjs
         working-directory: backend
-      - run: node test/contract-index-memory.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/contract-closing-draft.cjs
         working-directory: backend
-      - run: node test/contract-closing-draft.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/calculation-autofill.cjs
         working-directory: backend
-      - run: node test/calculation-autofill.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/calculation-autofill.cjs
         working-directory: backend
-      - run: npm install --prefix /tmp/calculation-pg-driver --ignore-scripts pg@8.16.3
-      - run: node test/calculation-autofill.cjs
-        working-directory: backend
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
         env:
-          NODE_PATH: /tmp/calculation-pg-driver/node_modules
-          CALCULATION_AUTOFILL_TEST_PG_PORT: '55484'
-      - run: node test/contract-index-memory.cjs
+          CALCULATION_AUTOFILL_TEST_PG_PORT: "55484"
+      - run: |
+          node test/contract-index-memory.cjs
         working-directory: backend
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
         env:
-          NODE_PATH: /tmp/calculation-pg-driver/node_modules
-          CONTRACT_INDEX_TEST_PG_PORT: '55484'
-      - run: node test/eva-approved-publications.cjs
+          CONTRACT_INDEX_TEST_PG_PORT: "55484"
+      - run: |
+          node test/eva-approved-publications.cjs
         working-directory: backend
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
         env:
-          NODE_PATH: /tmp/calculation-pg-driver/node_modules
-          EVA_PUBLICATIONS_TEST_PG_PORT: '55484'
-      - run: node test/contract-closing-draft.cjs
+          EVA_PUBLICATIONS_TEST_PG_PORT: "55484"
+      - run: |
+          node test/contract-closing-draft.cjs
         working-directory: backend
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
         env:
-          NODE_PATH: /tmp/calculation-pg-driver/node_modules
-          EVA_CLOSING_TEST_PG_PORT: '55484'
-      - run: node test/eva-assisted-closing.cjs
+          EVA_CLOSING_TEST_PG_PORT: "55484"
+      - run: |
+          node test/eva-assisted-closing.cjs
         working-directory: backend
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
         env:
-          NODE_PATH: /tmp/calculation-pg-driver/node_modules
-          EVA_CLOSING_TEST_PG_PORT: '55484'
-      - run: node test/eva-tariff-workbench.cjs
+          EVA_CLOSING_TEST_PG_PORT: "55484"
+      - run: |
+          node test/eva-tariff-workbench.cjs
         working-directory: backend
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
         env:
-          NODE_PATH: /tmp/calculation-pg-driver/node_modules
-          EVA_TARIFF_TEST_PG_PORT: '55484'
-      - run: node test/eva-closing-changes.cjs
+          EVA_TARIFF_TEST_PG_PORT: "55484"
+      - run: |
+          node test/eva-closing-changes.cjs
         working-directory: backend
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
         env:
-          NODE_PATH: /tmp/calculation-pg-driver/node_modules
-          EVA_CHANGES_TEST_PG_PORT: '55484'
-      - run: node test/financial-settlements.cjs
+          EVA_CHANGES_TEST_PG_PORT: "55484"
+      - run: |
+          node test/financial-settlements.cjs
         working-directory: backend
-      - run: npm ci --ignore-scripts
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/contract-index-memory.cjs && node test/source-preparation-evidence.cjs && node test/eva-closing-changes.cjs && node test/eva-tariff-dialogue.cjs && node test/eva-assisted-closing.cjs && node test/ccee-cost-review.cjs && node test/supplier-invoice-evidence.cjs && node test/eva-guided-review.cjs && node test/published-financial-dashboard.cjs && node test/client-portal.cjs && node test/financial-analytics.cjs && node test/calculation-autofill.cjs && node test/ocr-resolution-ui.cjs && node test/preparation-navigation.cjs
         working-directory: frontend
-      - run: node test/contract-index-memory.cjs && node test/source-preparation-evidence.cjs && node test/eva-closing-changes.cjs && node test/eva-tariff-dialogue.cjs && node test/eva-assisted-closing.cjs && node test/ccee-cost-review.cjs && node test/supplier-invoice-evidence.cjs && node test/eva-guided-review.cjs && node test/published-financial-dashboard.cjs && node test/client-portal.cjs && node test/financial-analytics.cjs && node test/calculation-autofill.cjs && node test/ocr-resolution-ui.cjs && node test/preparation-navigation.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/invoice-field-review.cjs && node test/automatic-intake.cjs && node test/documents-upload-routing.cjs && node test/guided-ccee-entry.cjs && node test/monthly-cost-ocr-review.cjs
         working-directory: frontend
-      - run: node test/invoice-field-review.cjs && node test/automatic-intake.cjs && node test/documents-upload-routing.cjs && node test/guided-ccee-entry.cjs && node test/monthly-cost-ocr-review.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          npm run build
         working-directory: frontend
-      - run: npm run build
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - run: |
+          node test/ocr-invoice-tracking.cjs && node test/ocr-auto-completion.cjs
         working-directory: frontend
-
-      - run: node test/ocr-invoice-tracking.cjs && node test/ocr-auto-completion.cjs
-        working-directory: frontend
-
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key calculation-autofill-private-validation --fixture calculation --step {0}
+      - name: Remove disposable fixture and working copy
+        if: ${{ always() }}
+        run: python3 .github/ci/legacy-isolation.py cleanup --node 24 --key calculation-autofill-private-validation --fixture calculation

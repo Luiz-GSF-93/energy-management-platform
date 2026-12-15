@@ -27,73 +27,119 @@ permissions:
 jobs:
   private-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          node-version: '24'
-      - run: npm ci --ignore-scripts
+          persist-credentials: false
+      - name: Prepare locked dependencies and fixture images
+        run: python3 .github/ci/legacy-isolation.py prepare --node 24 --key ccee-private-readings-private-tests --fixture ccee --modules backend frontend
+      - run: |
+          node node_modules/jest/bin/jest.js --runInBand src/modules/ccee src/modules/energy-prices src/modules/energy-forecast/contract-context.service.spec.ts src/modules/platform-costs/service-catalog.spec.ts src/modules/ocr/eva-closing-dialogue.service.spec.ts
         working-directory: backend
-      - run: node node_modules/jest/bin/jest.js --runInBand src/modules/ccee src/modules/energy-prices src/modules/energy-forecast/contract-context.service.spec.ts src/modules/platform-costs/service-catalog.spec.ts src/modules/ocr/eva-closing-dialogue.service.spec.ts
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/database/ccee-dri.test.mjs
         working-directory: backend
-      - run: node test/database/ccee-dri.test.mjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/database/ccee-reference-tasks.test.mjs
         working-directory: backend
-      - run: node test/database/ccee-reference-tasks.test.mjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/database/ccee-data-license.test.mjs
         working-directory: backend
-      - run: node test/database/ccee-data-license.test.mjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/database/ccee-contract-operations.test.mjs
         working-directory: backend
-      - run: node test/database/ccee-contract-operations.test.mjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/database/ccee-automatic.test.mjs
         working-directory: backend
-      - run: node test/database/ccee-automatic.test.mjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/database/ccee-market.test.mjs
         working-directory: backend
-      - run: node test/database/ccee-market.test.mjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node node_modules/jest/bin/jest.js --runInBand src/modules/ocr/eva-market.controller.spec.ts src/modules/ccee/ccee-contract-api.spec.ts src/modules/ccee/ccee-dri-cost.spec.ts src/modules/ccee/ccee-calendar-official.spec.ts
         working-directory: backend
-      - run: node node_modules/jest/bin/jest.js --runInBand src/modules/ocr/eva-market.controller.spec.ts src/modules/ccee/ccee-contract-api.spec.ts src/modules/ccee/ccee-dri-cost.spec.ts src/modules/ccee/ccee-calendar-official.spec.ts
-        working-directory: backend
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
       - name: Disposable PostgreSQL hourly schedule lab
-        working-directory: backend
         run: |
-          docker run -d --name ccee-dri-lab-market-ci --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17
-          trap 'docker rm -f ccee-dri-lab-market-ci' EXIT
-          for i in $(seq 1 30); do docker exec ccee-dri-lab-market-ci pg_isready -U postgres && break; sleep 1; done
-          CCEE_MARKET_TEST_CONTAINER=ccee-dri-lab-market-ci node test/database/ccee-market.test.mjs
+          node test/database/ccee-market.test.mjs
+        working-directory: backend
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+        env:
+          ENERGYOS_CCEE_FIXTURE: "ccee-dri-lab-market-ci"
       - name: Disposable PostgreSQL DRI concurrency lab
-        working-directory: backend
         run: |
-          docker run -d --name ccee-dri-lab-ci --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17
-          trap 'docker rm -f ccee-dri-lab-ci' EXIT
-          for i in $(seq 1 30); do docker exec ccee-dri-lab-ci pg_isready -U postgres && break; sleep 1; done
-          CCEE_DRI_TEST_CONTAINER=ccee-dri-lab-ci node test/database/ccee-dri.test.mjs
-      - run: node test/database/ccee-r1.test.mjs
+          node test/database/ccee-dri.test.mjs
         working-directory: backend
-      - run: node test/database/ccee-private-intake.test.mjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+        env:
+          ENERGYOS_CCEE_FIXTURE: "ccee-dri-lab-ci"
+      - run: |
+          node test/database/ccee-r1.test.mjs
         working-directory: backend
-      - run: npm run build
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/database/ccee-private-intake.test.mjs
         working-directory: backend
-      - run: npm ci --ignore-scripts
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          npm run build
+        working-directory: backend
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/ccee-binding-dri-modal.cjs
         working-directory: frontend
-      - run: node test/ccee-binding-dri-modal.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/ccee-dri.cjs
         working-directory: frontend
-      - run: node test/ccee-dri.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/ccee-dri-diagnostic.cjs
         working-directory: frontend
-      - run: node test/ccee-dri-diagnostic.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/ccee-contract-operations.cjs
         working-directory: frontend
-      - run: node test/ccee-contract-operations.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/ccee-automatic.cjs
         working-directory: frontend
-      - run: node test/ccee-automatic.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/ccee-data.cjs
         working-directory: frontend
-      - run: node test/ccee-data.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/ccee-market.cjs
         working-directory: frontend
-      - run: node test/ccee-market.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/ccee-contract-comparison.cjs
         working-directory: frontend
-      - run: node test/ccee-contract-comparison.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/license-governance.cjs
         working-directory: frontend
-      - run: node test/license-governance.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/ccee-reconciliation.cjs
         working-directory: frontend
-      - run: node test/ccee-reconciliation.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          node test/ccee-integration.cjs
         working-directory: frontend
-      - run: node test/ccee-integration.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - run: |
+          npm run build
         working-directory: frontend
-      - run: npm run build
-        working-directory: frontend
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key ccee-private-readings-private-tests --fixture ccee --step {0}
+      - name: Remove disposable fixture and working copy
+        if: ${{ always() }}
+        run: python3 .github/ci/legacy-isolation.py cleanup --node 24 --key ccee-private-readings-private-tests --fixture ccee

@@ -14,7 +14,6 @@ jobs:
     timeout-minutes: 30
     env:
       NODE_IMAGE: docker.io/library/node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
-      CI_ROOT: ${{ runner.temp }}/energyos-frontend-ci
 
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -24,6 +23,8 @@ jobs:
       - name: Preparar manifests e fonte do frontend
         shell: bash
         run: |
+          CI_ROOT="$RUNNER_TEMP/energyos-frontend-ci"
+          printf 'CI_ROOT=%s\n' "$CI_ROOT" >> "$GITHUB_ENV"
           mkdir -m 700 "$CI_ROOT" "$CI_ROOT/npm"
           git archive HEAD frontend | tar -xf - -C "$CI_ROOT"
           find "$CI_ROOT/frontend" -maxdepth 1 -name '.env*' \( -type f -o -type l \) -delete
