@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Stage locked dependencies online, then run existing CI steps with no egress."""
+"""Install locked dependencies via a restricted proxy and run CI without egress."""
 import argparse
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import subprocess
 import tempfile
 import time
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 NODE = {
     "22": "docker.io/library/node@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070",
@@ -36,7 +38,7 @@ def mount(source, destination, readonly=False):
 def environment(values):
     return [item for name, value in values.items() for item in ("-e", f"{name}={value}")]
 
-def verify_lock(path, package):
+def verify_lock(path, package, allow_sheetjs):
     lock = json.loads(path.read_text())
     root = lock["packages"][""]
     assert lock["lockfileVersion"] == 3 and not package.get("workspaces")
@@ -53,15 +55,19 @@ def verify_lock(path, package):
         assert declared == root.get(field, {})
         for name, value in declared.items():
             if name == "xlsx":
-                assert value == SHEETJS
+                assert allow_sheetjs and value == SHEETJS
             else:
                 assert re.fullmatch(r"[0-9xX*^~<>=| +.\-]+", value), name
     for name, entry in lock["packages"].items():
         if name:
             resolved = entry.get("resolved", "")
             url = urlsplit(resolved)
-            assert name.startswith("node_modules/") and not entry.get("link") and entry.get("integrity"), name
-            assert url.scheme == "https" and (url.netloc == "registry.npmjs.org" or resolved == SHEETJS), name
+            assert name.startswith("node_modules/") and not entry.get("link"), name
+            assert re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==", entry.get("integrity", "")), name
+            assert url.scheme == "https" and (
+                url.netloc == "registry.npmjs.org"
+                or (allow_sheetjs and name == "node_modules/xlsx" and resolved == SHEETJS)
+            ), name
 
 def archive(repo, source):
     with tempfile.TemporaryFile() as content:
@@ -86,6 +92,57 @@ exec psql -h 127.0.0.1 -p 5432 "$@"
 """)
     destination.chmod(0o755)
 
+@contextmanager
+def npm_runner(image, stage, allow_sheetjs=False):
+    network = f"energyos-legacy-npm-{uuid4().hex}"
+    proxy = network + "-proxy"
+    mode = "npm-sheetjs" if allow_sheetjs else "npm"
+    source = Path(__file__).with_name("registry-proxy.cjs").resolve(strict=True)
+    proxy_url = "http://registry-proxy:3128"
+    npm_env = environment({
+        "HOME": "/tmp", "NPM_CONFIG_USERCONFIG": "/tmp/energyos-user.npmrc",
+        "NPM_CONFIG_GLOBALCONFIG": "/dev/null", "NPM_CONFIG_REGISTRY": "https://registry.npmjs.org/",
+        "NPM_CONFIG_IGNORE_SCRIPTS": "true", "NPM_CONFIG_UPDATE_NOTIFIER": "false",
+        "HTTPS_PROXY": proxy_url, "https_proxy": proxy_url, "HTTP_PROXY": proxy_url,
+        "http_proxy": proxy_url, "ALL_PROXY": "", "all_proxy": "", "NO_PROXY": "", "no_proxy": "",
+    })
+    command("docker", "network", "create", "--internal", "--ipv6=false",
+            "--opt", "com.docker.network.bridge.gateway_mode_ipv4=isolated", network,
+            stdout=subprocess.DEVNULL)
+    started = False
+    try:
+        command("docker", "run", "-d", "--pull", "never", "--name", proxy, "--network", network,
+                "--network-alias", "registry-proxy", *SANDBOX, *RUN_AS,
+                *mount(source, "/registry-proxy.cjs", readonly=True), image,
+                "node", "/registry-proxy.cjs", "--serve", mode, stdout=subprocess.DEVNULL)
+        started = True
+        command("docker", "network", "connect", "bridge", proxy)
+        client = ["docker", "run", "--rm", "--pull", "never", "--network", network,
+                  "--dns", "127.0.0.1", *SANDBOX, *RUN_AS]
+        command(*client, *mount(source, "/registry-proxy.cjs", readonly=True), image,
+                "node", "/registry-proxy.cjs", "--probe", mode)
+        yield [*client, *mount(stage, "/deps"), "-w", "/deps", *npm_env, image]
+    finally:
+        if started:
+            command("docker", "rm", "-f", proxy, stdout=subprocess.DEVNULL)
+        command("docker", "network", "rm", network, stdout=subprocess.DEVNULL)
+
+
+def install_locked(image, project, stage, *, allow_sheetjs=False, audit=False):
+    stage.mkdir()
+    for filename in ("package.json", "package-lock.json"):
+        shutil.copyfile(project / filename, stage / filename)
+    package = json.loads((stage / "package.json").read_text())
+    lock_path = stage / "package-lock.json"
+    verify_lock(lock_path, package, allow_sheetjs)
+    locked = lock_path.read_bytes()
+    with npm_runner(image, stage, allow_sheetjs) as base:
+        command(*base, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund")
+        if audit:
+            command(*base, "npm", "audit", "--omit=dev", "--audit-level=low")
+    assert lock_path.read_bytes() == locked, "npm ci changed the lockfile"
+
+
 def install(opts, state, repo):
     state.mkdir(mode=0o700)
     source = state / "src"
@@ -93,33 +150,20 @@ def install(opts, state, repo):
     archive(repo, source)
     image = NODE[opts.node]
     command("docker", "pull", image)
-    npm_env = environment({
-        "HOME": "/tmp", "NPM_CONFIG_USERCONFIG": "/tmp/energyos-user.npmrc",
-        "NPM_CONFIG_GLOBALCONFIG": "/dev/null", "NPM_CONFIG_REGISTRY": "https://registry.npmjs.org/",
-        "NPM_CONFIG_IGNORE_SCRIPTS": "true",
-    })
     for module in opts.modules:
         project = source / module
-        package = json.loads((project / "package.json").read_text())
-        verify_lock(project / "package-lock.json", package)
         stage = state / (module + "-deps")
-        stage.mkdir()
-        for filename in ("package.json", "package-lock.json"):
-            shutil.copyfile(project / filename, stage / filename)
-        base = ["docker", "run", "--rm", "--pull", "never", *SANDBOX, *RUN_AS, *mount(stage, "/deps"), "-w", "/deps", *npm_env, image]
-        command(*base, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund")
+        install_locked(image, project, stage, allow_sheetjs=module == "backend")
         if opts.jsdom and module == "frontend":
-            locked = json.loads((project / "package-lock.json").read_text())
-            assert locked["packages"]["node_modules/jsdom"]["version"] == "26.1.0"
-            command(*base, "node", "-e", "if(require('jsdom/package.json').version!=='26.1.0')process.exit(1)")
+            locked = json.loads((stage / "package-lock.json").read_text())
+            installed = json.loads((stage / "node_modules/jsdom/package.json").read_text())
+            assert locked["packages"]["node_modules/jsdom"]["version"] == installed["version"] == "26.1.0"
         shutil.move(stage / "node_modules", project / "node_modules")
     if opts.fixture == "calculation":
+        pg = source / ".github/ci/fixtures/calculation-pg"
+        assert json.loads((pg / "package.json").read_text())["dependencies"] == {"pg": "8.16.3"}
+        install_locked(image, pg, state / "driver", audit=True)
         command("docker", "pull", PG_CALC)
-        driver = state / "driver"
-        driver.mkdir()
-        command("docker", "run", "--rm", "--pull", "never", *SANDBOX, *RUN_AS,
-                *mount(driver, "/deps"), "-w", "/deps", *npm_env, image,
-                "npm", "install", "--save-exact", "--ignore-scripts", "--no-audit", "--no-fund", "pg@8.16.3")
         clear_fixture(state)
         start_fixture(state, PG_CALC, "55484")
     elif opts.fixture == "ccee":
