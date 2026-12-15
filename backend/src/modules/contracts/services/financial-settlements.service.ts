@@ -112,7 +112,13 @@ export class FinancialSettlementsService {
   return data;
  }
  private async portalLegacyIndex(d:PublishedFinancialQueryDto,t:TenantContext){
-  const result=await this.client().rpc('portal_prepared_legacy_index',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_from:d.from,p_to:d.to});
+  let query=this.client().from('monthly_energy_settlements').select('financial_group_id,customer_id,month,version_number,status,validation_status,financial_hash')
+   .eq('organization_id',t.organizationId).eq('financial_format','financial-settlement-1.0')
+   .eq('status','PUBLISHED').eq('validation_status','VALIDATED').gte('month',d.from+'-01').lte('month',d.to+'-01');
+  if(d.customerId)query=query.eq('customer_id',d.customerId);
+  const result=this.prepared?.enabled()
+   ?await this.client().rpc('portal_prepared_legacy_index',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_from:d.from,p_to:d.to})
+   :await query.order('month',{ascending:false}).order('version_number',{ascending:false}).limit(1000);
   this.fail(result.error);
   if(!Array.isArray(result.data)||result.data.length>=1000)throw new BadRequestException('Consulta extensa. Reduza o período ou selecione um cliente; nenhum total parcial foi emitido.');
   return result.data;
@@ -137,7 +143,7 @@ export class FinancialSettlementsService {
   const ordinal=(m:string)=>Number(m.slice(0,4))*12+Number(m.slice(5,7));
   if(d.from>d.to||ordinal(d.to)-ordinal(d.from)>=12)throw new BadRequestException('Selecione um período de até 12 meses, em ordem crescente.');
   if(d.customerId)await this.customer(d.customerId,t);
-  const rows=portal&&this.prepared?.enabled()?await this.portalLegacyIndex(d,t):await this.legacyIndex(d,t);
+  const rows=portal?await this.portalLegacyIndex(d,t):await this.legacyIndex(d,t);
   const latest=new Map<string,any>();
   for(const row of rows){
    const month=String(row.month).slice(0,7),key=row.customer_id+'|'+month;
