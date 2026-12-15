@@ -6,6 +6,7 @@ import { useAuth } from '@/app/providers';
 import BackofficeShell from '@/app/components/BackofficeShell';
 import ProtectedRoute from '@/app/components/ProtectedRoute';
 import FeeAdjustmentNotices from '@/app/components/FeeAdjustmentNotices';
+import BotEnergyBackoffice from '@/app/components/BotEnergyBackoffice';
 import DashboardMetrics from '@/app/components/DashboardMetrics';
 import FinancialAnalyticsPanel from '@/app/components/FinancialAnalyticsPanel';
 import EnergyPriceDashboard from '@/app/components/EnergyPriceDashboard';
@@ -15,15 +16,24 @@ import OwnerMonitoring from '@/app/components/OwnerMonitoring';
 
 import CceeIntegration from '@/app/components/CceeIntegration';
 import './dashboard.css';
+import './dashboard-premium.css';
 
 export default function DashboardPage() {
   const { context, hasPermission } = useAuth();
+  const showFinance = context?.scope === 'organization' &&
+    hasPermission('60f9690a-145b-4dba-b23f-9f945baca296') &&
+    (['admin_org','gestor','operacional'].includes(context.currentOrganization.role) || context.accessMode === 'platform_operation');
+  const showAnalytics = showFinance && hasPermission('3ebadd32-6f30-459e-8ed3-0d2843d89946');
+  const showPrices = context?.scope === 'organization' && hasPermission('60f9690a-145b-4dba-b23f-9f945baca296') &&
+    (context.accessMode === 'platform_operation' || hasPermission('2c933fdf-0bbf-406a-915c-03e7921e54d8'));
+  const metrics = context&&(context.scope!=='global'||hasPermission('9a679254-bb1a-4353-9d17-cc2bd9eb5abd'))?<DashboardMetrics compact={showAnalytics} key={context.scope==='global'?'global':context.currentOrganization.id} organizationId={context.scope==='global'?null:context.currentOrganization.id}/>:null;
+  const prices = showPrices?<EnergyPriceDashboard key={'price:'+JSON.stringify([context.user.id,context.currentOrganization.id,context.currentOrganization.role,context.currentOrganization.permissions,context.accessMode])} organizationId={context.currentOrganization.id}/>:null;
   return (
     <ProtectedRoute>
-      <BackofficeShell>
-        <section className="backoffice-page energyos-admin-dashboard">
-          <UserWelcome/>
-          <header className="backoffice-page__header">
+      <BackofficeShell financialDashboard={showAnalytics}>
+        <section className={`backoffice-page energyos-admin-dashboard${showAnalytics ? ' energyos-financial-dashboard' : ''}`}>
+          {!showAnalytics && <header className="backoffice-page__header dashboard-hero">
+            <UserWelcome/>
             <h1 className="backoffice-page__title">
               Dashboard administrativo
             </h1>
@@ -31,10 +41,12 @@ export default function DashboardPage() {
             <p className="backoffice-page__description">
               Visão consolidada do ambiente de Administração.
             </p>
-          </header>
+          </header>}
           <OwnerMonitoring/>
+          {showFinance ? (showAnalytics ? <FinancialAnalyticsPanel canViewUnits={hasPermission('b142bd7b-05a3-45ee-befd-e593066c2775')} canViewDemandHistory={hasPermission('8f105b02-4443-49de-b188-847e0284e7ed')} prices={prices} metrics={metrics} eva={<BotEnergyBackoffice dashboard/>} key={JSON.stringify([context.user.id,context.currentOrganization.id,context.currentOrganization.role,context.currentOrganization.permissions,context.accessMode])} organizationId={context.currentOrganization.id} organizationName={context.currentOrganization.name||context.currentOrganization.id} canPreview={['admin_org','gestor'].includes(context.currentOrganization.role)||context.accessMode==='platform_operation'}/>:<PublishedFinancialDashboard key={JSON.stringify([context.user.id,context.currentOrganization.id,context.currentOrganization.role,context.currentOrganization.permissions,context.accessMode])} organizationId={context.currentOrganization.id} organizationName={context.currentOrganization.name||context.currentOrganization.id} canPreview={['admin_org','gestor'].includes(context.currentOrganization.role)||context.accessMode==='platform_operation'}/>):null}
+          {!showAnalytics ? <>{prices}{metrics}</> : null}
 
-          <section className="ds-card">
+          <section className="ds-card dashboard-workspace">
             <h2>{context?.scope === 'global' ? 'Administração da plataforma' : 'Organização em operação'}</h2>
             {context?.scope === 'global' ? <>
               <p>As opções disponíveis seguem o perfil da equipe. A gestão de planos, licenças e acessos completos é exclusiva dos Owners.</p>
@@ -52,10 +64,8 @@ export default function DashboardPage() {
           {context?.scope==='global'&&hasPermission('82e7fc71-479a-4dd6-8b22-4fba6eaa6841')?<IntegrationRenewal key={context.user.id}/>:null}
           {context?.scope==='global'&&(hasPermission('82e7fc71-479a-4dd6-8b22-4fba6eaa6841')||hasPermission('c51b6e94-969a-4b9b-bcf9-05c18a4cb2d7'))?<section className="ds-card"><h2>Comunicação da plataforma</h2><p>Consulte modelos, entregas e falhas no ambiente da equipe.</p><Link href="/backoffice/platform-communications">Abrir acompanhamento ↗</Link></section>:null}
           {context?.scope==='global'&&hasPermission('82e7fc71-479a-4dd6-8b22-4fba6eaa6841')?<CceeIntegration key={'ccee-'+context.user.id}/>:null}
-          {context?.scope==='organization'&&hasPermission('60f9690a-145b-4dba-b23f-9f945baca296')&&(context.accessMode==='platform_operation'||hasPermission('2c933fdf-0bbf-406a-915c-03e7921e54d8'))?<EnergyPriceDashboard key={'price:'+JSON.stringify([context.user.id,context.currentOrganization.id,context.currentOrganization.role,context.currentOrganization.permissions,context.accessMode])} organizationId={context.currentOrganization.id}/>:null}
           {context?.scope==='organization'?<FeeAdjustmentNotices key={context.currentOrganization.id}/>:null}
-          {context&&(context.scope!=='global'||hasPermission('9a679254-bb1a-4353-9d17-cc2bd9eb5abd'))?<DashboardMetrics key={context.scope==='global'?'global':context.currentOrganization.id} organizationId={context.scope==='global'?null:context.currentOrganization.id}/>:null}
-          {context?.scope==='organization'&&hasPermission('60f9690a-145b-4dba-b23f-9f945baca296')&&(['admin_org','gestor','operacional'].includes(context.currentOrganization.role)||context.accessMode==='platform_operation')?(hasPermission('3ebadd32-6f30-459e-8ed3-0d2843d89946')?<FinancialAnalyticsPanel key={JSON.stringify([context.user.id,context.currentOrganization.id,context.currentOrganization.role,context.currentOrganization.permissions,context.accessMode])} organizationId={context.currentOrganization.id} organizationName={context.currentOrganization.name||context.currentOrganization.id} canPreview={['admin_org','gestor'].includes(context.currentOrganization.role)||context.accessMode==='platform_operation'}/>:<PublishedFinancialDashboard key={JSON.stringify([context.user.id,context.currentOrganization.id,context.currentOrganization.role,context.currentOrganization.permissions,context.accessMode])} organizationId={context.currentOrganization.id} organizationName={context.currentOrganization.name||context.currentOrganization.id} canPreview={['admin_org','gestor'].includes(context.currentOrganization.role)||context.accessMode==='platform_operation'}/>):null}
+
         </section>
       </BackofficeShell>
     </ProtectedRoute>

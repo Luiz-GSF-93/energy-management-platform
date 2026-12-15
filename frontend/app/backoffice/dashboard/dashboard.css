@@ -1,4 +1,4 @@
-/* Presentation only: dashboard spacing and links. */
+/* Dashboard spacing, financial evidence and responsive presentation. */
 @media screen {
   .energyos-admin-dashboard { display:grid; gap:var(--space-6); min-width:0; }
   .energyos-admin-dashboard > * { min-width:0; }
@@ -27,58 +27,386 @@
   .energyos-admin-dashboard .financial-report th { font-size:.75rem; font-weight:650; color:var(--color-text-muted); background:var(--color-surface-raised); }
   .energyos-admin-dashboard .financial-report tbody tr:hover { background:var(--color-surface-raised); }
   .energyos-admin-dashboard .financial-publication { margin-top:16px; padding:18px; border:1px solid var(--color-border); border-radius:var(--radius-lg); }
-  .financial-publication__heading,.financial-invoice__heading { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px; }
-  .financial-publication__heading h4,.financial-invoice__heading h3 { margin:0; font-size:1.2rem; }
-  .financial-publication__heading p,.financial-invoice__heading p { margin:6px 0 0; font-size:.875rem; }
-  .financial-publication__heading a { font-size:.875rem; }
-  .financial-publication__details { margin-top:12px; border-top:1px solid var(--color-border); }
-  .financial-publication__details > summary { display:flex; flex-wrap:wrap; align-items:center; gap:12px; color:var(--color-primary); }
-  .financial-publication__details > summary::before { content:'+'; font-size:1.1rem; width:18px; text-align:center; }
-  .financial-publication__details[open] > summary::before { content:'−'; }
-  .financial-publication__details > p { font-size:.85rem; overflow-wrap:anywhere; }
-  .financial-publication__count { margin-left:auto; color:var(--color-warning); font-size:.75rem; padding:4px 8px; border:1px solid var(--color-border); border-radius:var(--radius-sm); }
-  .financial-report__eyebrow { color:var(--color-text-muted); font-size:.75rem; font-weight:600; }
+  .energyos-admin-dashboard .financial-publication__heading, .energyos-admin-dashboard .financial-invoice__heading { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px; }
+  .energyos-admin-dashboard .financial-publication__heading h4, .energyos-admin-dashboard .financial-invoice__heading h3 { margin:0; font-size:1.2rem; }
+  .energyos-admin-dashboard .financial-publication__heading p, .energyos-admin-dashboard .financial-invoice__heading p { margin:6px 0 0; font-size:.875rem; }
+  .energyos-admin-dashboard .financial-publication__heading a { font-size:.875rem; }
+  .energyos-admin-dashboard .financial-publication__details { margin-top:12px; border-top:1px solid var(--color-border); }
+  .energyos-admin-dashboard .financial-publication__details > summary { display:flex; flex-wrap:wrap; align-items:center; gap:12px; color:var(--color-primary); }
+  .energyos-admin-dashboard .financial-publication__details > summary::before { content:'+'; font-size:1.1rem; width:18px; text-align:center; }
+  .energyos-admin-dashboard .financial-publication__details[open] > summary::before { content:'−'; }
+  .energyos-admin-dashboard .financial-publication__details > p { font-size:.85rem; overflow-wrap:anywhere; }
+  .energyos-admin-dashboard .financial-publication__count { margin-left:auto; color:var(--color-warning); font-size:.75rem; padding:4px 8px; border:1px solid var(--color-border); border-radius:var(--radius-sm); }
+  .energyos-admin-dashboard .financial-report__eyebrow { color:var(--color-text-muted); font-size:.75rem; font-weight:600; }
   .energyos-admin-dashboard .financial-invoice { margin-top:0; padding:24px; border-radius:var(--radius-lg); }
-  .financial-invoice__notice { padding:12px 16px; border-left:3px solid var(--color-primary); background:var(--color-surface-raised); font-size:.8rem; }
-  .financial-invoice > dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
-  .financial-invoice > dl > div { display:grid; gap:6px; margin:0; padding:14px; background:var(--color-surface-raised); border-radius:var(--radius-md); }
-  .financial-invoice > dl dt { color:var(--color-text-muted); font-size:.8rem; }
-  .financial-invoice > dl dd { font-weight:650; font-variant-numeric:tabular-nums; }
-  .financial-invoice > section { margin-top:24px; }
-  .financial-invoice__subtotal { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; background:var(--color-surface-raised); border-radius:var(--radius-md); }
-  .financial-invoice__subtotal strong { font-variant-numeric:tabular-nums; }
-  .financial-history__month { display:block; margin-top:6px; font-size:.8rem; color:var(--color-text-muted); }
-  .financial-history__status { display:inline-flex; border:1px solid var(--color-border); padding:4px 10px; border-radius:var(--radius-sm); font-size:.75rem; color:var(--color-text-muted); }
-  .financial-history__status--current { color:var(--color-success); border-color:var(--color-success); }
-  .financial-history-table time { font-size:.8rem; }
-  .financial-history-table details { font-size:.8rem; }
-  .report-source-details__trigger { display:inline-flex; align-items:center; gap:8px; min-height:44px; border:1px solid var(--color-control-border); border-radius:var(--radius-md); padding:10px 14px; background:var(--color-surface-raised); color:var(--color-primary); font:inherit; font-size:.875rem; cursor:pointer; }
-  .report-source-details__dialog { width:min(680px,calc(100vw - 32px)); max-height:85dvh; box-sizing:border-box; padding:0; background:var(--color-surface); color:var(--color-text); border:1px solid var(--color-border); border-radius:var(--radius-xl); box-shadow:var(--shadow-card); overflow:auto; }
-  .report-source-details__dialog::backdrop { background:rgb(3 16 32 / 75%); }
-  .report-source-details__heading { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; padding:24px; border-bottom:1px solid var(--color-border); }
-  .financial-report .report-source-details__heading { position:sticky; top:0; z-index:1; border:0; border-bottom:1px solid var(--color-border); border-radius:0; background:var(--color-surface); }
-  .report-source-details__heading > div { min-width:0; }
-  .report-source-details__heading p { margin:0 0 8px; color:var(--color-text-muted); font-size:.8rem; }
-  .report-source-details__heading h3 { margin:0; font-size:1.1rem; overflow-wrap:anywhere; }
-  .report-source-details__heading button { min-height:44px; padding:8px 12px; border:1px solid var(--color-control-border); border-radius:var(--radius-md); background:var(--color-surface-raised); color:var(--color-text); font:inherit; cursor:pointer; white-space:nowrap; }
-  .report-source-details__body { padding:24px; font-size:.875rem; overflow-wrap:anywhere; }
-  .report-source-details__body section + section { margin-top:24px; border-top:1px solid var(--color-border); padding-top:24px; }
-  .report-source-details__body dl > div { display:grid; gap:6px; }
-  .report-source-details__body dd { color:var(--color-text-muted); }
-  .report-source-details__print { display:none; }
+  .energyos-admin-dashboard .financial-invoice__notice { padding:12px 16px; border-left:3px solid var(--color-primary); background:var(--color-surface-raised); font-size:.8rem; }
+  .energyos-admin-dashboard .financial-invoice > dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
+  .energyos-admin-dashboard .financial-invoice > dl > div { display:grid; gap:6px; margin:0; padding:14px; background:var(--color-surface-raised); border-radius:var(--radius-md); }
+  .energyos-admin-dashboard .financial-invoice > dl dt { color:var(--color-text-muted); font-size:.8rem; }
+  .energyos-admin-dashboard .financial-invoice > dl dd { font-weight:650; font-variant-numeric:tabular-nums; }
+  .energyos-admin-dashboard .financial-invoice > section { margin-top:24px; }
+  .energyos-admin-dashboard .financial-invoice__subtotal { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; background:var(--color-surface-raised); border-radius:var(--radius-md); }
+  .energyos-admin-dashboard .financial-invoice__subtotal strong { font-variant-numeric:tabular-nums; }
+  .energyos-admin-dashboard .financial-history__month { display:block; margin-top:6px; font-size:.8rem; color:var(--color-text-muted); }
+  .energyos-admin-dashboard .financial-history__status { display:inline-flex; border:1px solid var(--color-border); padding:4px 10px; border-radius:var(--radius-sm); font-size:.75rem; color:var(--color-text-muted); }
+  .energyos-admin-dashboard .financial-history__status--current { color:var(--color-success); border-color:var(--color-success); }
+  .energyos-admin-dashboard .financial-history-table time { font-size:.8rem; }
+  .energyos-admin-dashboard .financial-history-table details { font-size:.8rem; }
+  .energyos-admin-dashboard .report-source-details__trigger { display:inline-flex; align-items:center; gap:8px; min-height:44px; border:1px solid var(--color-control-border); border-radius:var(--radius-md); padding:10px 14px; background:var(--color-surface-raised); color:var(--color-primary); font:inherit; font-size:.875rem; cursor:pointer; }
+  .energyos-admin-dashboard .report-source-details__dialog { width:min(680px,calc(100vw - 32px)); max-height:85dvh; box-sizing:border-box; padding:0; background:var(--color-surface); color:var(--color-text); border:1px solid var(--color-border); border-radius:var(--radius-xl); box-shadow:var(--shadow-card); overflow:auto; }
+  .energyos-admin-dashboard .report-source-details__dialog::backdrop { background:rgb(3 16 32 / 75%); }
+  .energyos-admin-dashboard .report-source-details__heading { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; padding:24px; border-bottom:1px solid var(--color-border); }
+  .energyos-admin-dashboard .financial-report .report-source-details__heading { position:sticky; top:0; z-index:1; border:0; border-bottom:1px solid var(--color-border); border-radius:0; background:var(--color-surface); }
+  .energyos-admin-dashboard .report-source-details__heading > div { min-width:0; }
+  .energyos-admin-dashboard .report-source-details__heading p { margin:0 0 8px; color:var(--color-text-muted); font-size:.8rem; }
+  .energyos-admin-dashboard .report-source-details__heading h3 { margin:0; font-size:1.1rem; overflow-wrap:anywhere; }
+  .energyos-admin-dashboard .report-source-details__heading button { min-height:44px; padding:8px 12px; border:1px solid var(--color-control-border); border-radius:var(--radius-md); background:var(--color-surface-raised); color:var(--color-text); font:inherit; cursor:pointer; white-space:nowrap; }
+  .energyos-admin-dashboard .report-source-details__body { padding:24px; font-size:.875rem; overflow-wrap:anywhere; }
+  .energyos-admin-dashboard .report-source-details__body section + section { margin-top:24px; border-top:1px solid var(--color-border); padding-top:24px; }
+  .energyos-admin-dashboard .report-source-details__body dl > div { display:grid; gap:6px; }
+  .energyos-admin-dashboard .report-source-details__body dd { color:var(--color-text-muted); }
+  .energyos-admin-dashboard .report-source-details__print { display:none; }
   @media (max-width:700px) {
     .energyos-admin-dashboard { gap:var(--space-4); }
     .energyos-admin-dashboard > .ds-card:not(:has(> .ds-card__header)) { padding:var(--space-4); }
     .energyos-admin-dashboard .financial-invoice { padding:16px; }
     .energyos-admin-dashboard .financial-report :is(th,td) { padding:12px; }
-    .financial-publication__count { margin-left:0; }
-    .report-source-details__heading,.report-source-details__body { padding:16px; }
+    .energyos-admin-dashboard .financial-publication__count { margin-left:0; }
+    .energyos-admin-dashboard .report-source-details__heading, .energyos-admin-dashboard .report-source-details__body { padding:16px; }
   }
 }
 /* Keep the existing printed evidence visible after moving it into a modal. */
 @media print {
-  .financial-report .report-source-details__trigger,
-  .financial-report .report-source-details__dialog { display:none!important; }
-  .financial-report .report-source-details__print { display:block; overflow-wrap:anywhere; }
-  .financial-report .financial-publication__details > :not(summary) { display:block!important; }
+  .energyos-admin-dashboard .financial-report .report-source-details__trigger, .energyos-admin-dashboard    .energyos-admin-dashboard .financial-report .report-source-details__dialog { display:none!important; }
+  .energyos-admin-dashboard .financial-report .report-source-details__print { display:block; overflow-wrap:anywhere; }
+  .energyos-admin-dashboard .financial-report .financial-publication__details > :not(summary) { display:block!important; }
+}
+
+@media screen {
+  .energyos-admin-dashboard {
+    --dashboard-surface: #112536;
+    --dashboard-raised: #152e40;
+    --dashboard-line: #395568;
+    --dashboard-accent: #72e0e6;
+    --dashboard-mint: #78e5c9;
+    gap: clamp(0.875rem, 1.6vw, 1.375rem);
+  }
+
+  .backoffice-main:has(> .energyos-admin-dashboard) {
+    padding: clamp(0.75rem, 2.15vw, 2rem);
+  }
+
+  .backoffice-main:has(> .energyos-admin-dashboard) > .environment-topbar {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .backoffice-main:has(> .energyos-admin-dashboard) > aside[aria-label="EVA no backoffice"] {
+    position: static !important; /* Keep the existing assistant clear of tables and forms. */
+    margin-top: var(--space-5);
+    max-width: 100% !important;
+  }
+
+  .energyos-admin-dashboard .dashboard-hero {
+    margin: 0;
+    padding: clamp(1rem, 2.25vw, 2rem);
+    border: 1px solid var(--dashboard-line);
+    border-radius: var(--radius-lg);
+    background: linear-gradient(115deg, #10313a, #112536 68%);
+  }
+
+  .energyos-admin-dashboard .dashboard-hero .environment-welcome {
+    margin: 0 0 var(--space-2);
+    color: var(--dashboard-accent);
+  }
+
+  .energyos-admin-dashboard .dashboard-hero .backoffice-page__title {
+    font-size: clamp(1.5rem, 3vw, 2.5rem);
+    letter-spacing: -0.035em;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+
+  .energyos-admin-dashboard > .dashboard-workspace.ds-card,
+  .energyos-admin-dashboard .dashboard-metrics,
+  .energyos-admin-dashboard > :is(.financial-analytics, .published-financial) {
+    padding: clamp(0.75rem, 1.75vw, 1.5rem);
+    border: 1px solid var(--dashboard-line);
+    border-radius: var(--radius-lg);
+    background: var(--dashboard-surface);
+    overflow-wrap: anywhere;
+  }
+
+  .energyos-admin-dashboard .dashboard-workspace > p:has(> a) {
+    display: inline-block;
+    max-width: 100%;
+    margin: var(--space-1) var(--space-2) var(--space-1) 0;
+  }
+
+  .energyos-admin-dashboard .dashboard-workspace > p > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--dashboard-line);
+    border-radius: var(--radius-md);
+    background: var(--dashboard-raised);
+    color: var(--dashboard-accent);
+  }
+
+  .energyos-admin-dashboard .dashboard-metrics {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .energyos-admin-dashboard .dashboard-metrics > p,
+  .energyos-admin-dashboard .dashboard-metrics .ds-card__content > p {
+    margin-block: 0;
+  }
+
+  .energyos-admin-dashboard .dashboard-metrics__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .energyos-admin-dashboard .dashboard-metrics__header h2 {
+    margin: 0;
+  }
+
+  .energyos-admin-dashboard .dashboard-metrics__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: var(--space-3);
+  }
+
+  .energyos-admin-dashboard .dashboard-metrics .ds-card,
+  .energyos-admin-dashboard .published-financial__totals .ds-card {
+    min-width: 0;
+    margin: 0;
+    border-color: var(--dashboard-line);
+    background: var(--dashboard-raised);
+    box-shadow: none;
+  }
+
+  .energyos-admin-dashboard .dashboard-metrics .ds-card__header,
+  .energyos-admin-dashboard .published-financial__totals .ds-card__header {
+    padding: var(--space-3) var(--space-3) 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .energyos-admin-dashboard .dashboard-metrics__grid .ds-card__header h2 {
+    font-size: 0.9rem;
+    color: var(--color-text-muted);
+  }
+
+  .energyos-admin-dashboard .dashboard-metrics .ds-card__content,
+  .energyos-admin-dashboard .published-financial__totals .ds-card__content {
+    padding: var(--space-2) var(--space-3) var(--space-3);
+  }
+
+  .energyos-admin-dashboard .dashboard-metrics .dashboard-metrics__value {
+    font-size: clamp(1.4rem, 2.2vw, 2rem);
+    font-weight: 700;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .energyos-admin-dashboard > .published-financial {
+    margin-top: 0;
+  }
+
+  .energyos-admin-dashboard .financial-analytics,
+  .energyos-admin-dashboard .financial-report {
+    gap: var(--space-3);
+  }
+
+  .energyos-admin-dashboard .dashboard-financial-title + p,
+  .energyos-admin-dashboard .published-financial__report > p {
+    margin-block: 0;
+  }
+
+  .energyos-admin-dashboard .financial-filters {
+    gap: var(--space-2);
+  }
+
+  .energyos-admin-dashboard .financial-filters fieldset {
+    gap: var(--space-2) var(--space-3);
+    min-width: 0;
+    margin: 0;
+    padding: var(--space-2) var(--space-3) var(--space-3);
+    border-color: var(--dashboard-line);
+    border-radius: var(--radius-md);
+    background: var(--dashboard-raised);
+  }
+
+  .energyos-admin-dashboard .financial-filters label {
+    flex: 1 1 9rem;
+    min-width: 0;
+    gap: var(--space-1);
+  }
+
+  .energyos-admin-dashboard .financial-filters label:has(select) {
+    flex-basis: 12rem;
+  }
+
+  .energyos-admin-dashboard .financial-filters label:has(input[type="checkbox"]) {
+    flex-basis: auto;
+  }
+
+  .energyos-admin-dashboard :is(.financial-filters, .published-financial__filters) :is(input[type="month"], select) {
+    width: 100%;
+    min-width: 0;
+    min-height: 2.75rem;
+    padding: var(--space-2);
+  }
+
+  .energyos-admin-dashboard .published-financial__filters label {
+    flex: 1 1 10rem;
+    min-width: 0;
+  }
+
+  .energyos-admin-dashboard :is(.financial-filters, .published-financial__filters) > button {
+    justify-self: start;
+  }
+
+  .energyos-admin-dashboard .financial-report-actions {
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .energyos-admin-dashboard .financial-report-actions nav {
+    gap: var(--space-1);
+    padding: var(--space-1);
+    border: 1px solid var(--dashboard-line);
+    border-radius: var(--radius-md);
+    background: #0b1d2c;
+  }
+
+  .energyos-admin-dashboard .financial-report-actions nav [aria-pressed="true"] {
+    border-color: var(--dashboard-accent);
+    background: #174752;
+    color: #ddfbff;
+  }
+
+  .energyos-admin-dashboard .financial-report > header,
+  .energyos-admin-dashboard .financial-report > section,
+  .energyos-admin-dashboard .financial-charts > figure {
+    padding: clamp(0.75rem, 1.5vw, 1.25rem);
+    border-color: var(--dashboard-line);
+    border-radius: var(--radius-md);
+    background: var(--dashboard-raised);
+  }
+
+  .energyos-admin-dashboard .financial-report > header .dashboard-financial-coverage {
+    color: var(--dashboard-accent);
+    font-weight: 650;
+  }
+
+  .energyos-admin-dashboard .dashboard-financial-totals__highlight > .ds-card {
+    height: 100%;
+    border-color: #458878;
+    background: linear-gradient(125deg, #16433e, #102c37);
+  }
+
+  .energyos-admin-dashboard .dashboard-financial-totals__highlight strong {
+    color: var(--dashboard-mint);
+    font-size: clamp(1.6rem, 3.4vw, 3rem);
+    line-height: 1.1;
+  }
+
+  .energyos-admin-dashboard .financial-charts {
+    gap: var(--space-3);
+    margin-top: var(--space-3);
+  }
+
+  .energyos-admin-dashboard .financial-chart-month {
+    padding-block: var(--space-1);
+  }
+
+  .energyos-admin-dashboard .financial-bar-track {
+    height: auto;
+    min-height: 1.75rem;
+    margin-block: var(--space-1);
+  }
+
+  .energyos-admin-dashboard .financial-bar-track > span:last-child {
+    padding: 0.25rem 0.5rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .energyos-admin-dashboard .financial-donut {
+    gap: var(--space-3);
+  }
+
+  .energyos-admin-dashboard .financial-donut li {
+    margin-block: var(--space-2);
+  }
+
+  .energyos-admin-dashboard :is(.financial-report, .published-financial__report) .published-financial__table {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .energyos-admin-dashboard :is(.financial-report, .published-financial__report) th {
+    background: #1a384b;
+    color: #c8deec;
+  }
+
+  .energyos-admin-dashboard :is(.financial-report, .published-financial__report) tbody tr:nth-child(even) {
+    background: #142a3b;
+  }
+
+  .energyos-admin-dashboard :is(a, button, input, select, summary):focus-visible {
+    outline: 2px solid var(--dashboard-accent);
+    outline-offset: 2px;
+  }
+
+  @media (min-width: 52rem) {
+    .energyos-admin-dashboard .dashboard-financial-totals {
+      grid-template-columns: minmax(0, 1.65fr) repeat(2, minmax(0, 1fr));
+    }
+
+    .energyos-admin-dashboard .dashboard-financial-totals__highlight {
+      grid-row: span 2;
+    }
+  }
+
+  @media (max-width: 51.999rem) {
+    .backoffice:has(> .backoffice-main > .energyos-admin-dashboard) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .backoffice:has(> .backoffice-main > .energyos-admin-dashboard) > .backoffice-sidebar {
+      position: static;
+      height: auto;
+      min-height: 0;
+      max-height: min(12rem, 30dvh);
+      padding: var(--space-3);
+      border-right: 0;
+      border-bottom: 1px solid var(--color-border);
+    }
+
+    .energyos-admin-dashboard .dashboard-financial-totals {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    }
+
+    .energyos-admin-dashboard .dashboard-financial-totals__highlight {
+      grid-column: 1 / -1;
+    }
+
+    .energyos-admin-dashboard .financial-charts {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 30rem) {
+    .energyos-admin-dashboard .dashboard-financial-totals > .ds-card strong {
+      font-size: 1.05rem;
+    }
+  }
 }

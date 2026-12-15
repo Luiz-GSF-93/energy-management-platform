@@ -1,0 +1,189 @@
+name: EnergyOS Frontend CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  energyos-frontend-ci:
+    name: energyos-frontend-ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NODE_IMAGE: docker.io/library/node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Preparar manifests e fonte do frontend
+        shell: bash
+        run: |
+          CI_ROOT="$RUNNER_TEMP/energyos-frontend-ci"
+          printf 'CI_ROOT=%s\n' "$CI_ROOT" >> "$GITHUB_ENV"
+          mkdir -m 700 "$CI_ROOT" "$CI_ROOT/npm"
+          git archive HEAD frontend | tar -xf - -C "$CI_ROOT"
+          find "$CI_ROOT/frontend" -maxdepth 1 -name '.env*' \( -type f -o -type l \) -delete
+          cp "$CI_ROOT/frontend/"{package.json,package-lock.json} "$CI_ROOT/npm/"
+
+          python3 - "$CI_ROOT/npm" <<'PY'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          root = Path(sys.argv[1])
+          manifest = json.loads((root / "package.json").read_text())
+          lock = json.loads((root / "package-lock.json").read_text())
+          packages = lock["packages"]
+          lock_root = packages[""]
+
+          if lock["lockfileVersion"] != 3 or manifest.get("workspaces") or manifest.get("overrides"):
+              raise SystemExit("O CI espera um lock v3 de um frontend independente.")
+
+          fields = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
+          semver = re.compile(r"[0-9xX*^~<>=| +.-]+")
+          for field in fields:
+              declared = manifest.get(field, {})
+              if declared != lock_root.get(field, {}):
+                  raise SystemExit("Manifest e lock divergentes.")
+              if any(not semver.fullmatch(spec) for spec in declared.values()):
+                  raise SystemExit("Use intervalos semver do registry público no manifest.")
+
+          for path, package in packages.items():
+              if not path:
+                  continue
+              resolved = urlsplit(package.get("resolved", ""))
+              if (
+                  not path.startswith("node_modules/")
+                  or package.get("link")
+                  or resolved.scheme != "https"
+                  or resolved.netloc != "registry.npmjs.org"
+                  or not package.get("integrity")
+              ):
+                  raise SystemExit("Resolva as dependências pelo registry npm oficial, com integridade.")
+          PY
+
+      - name: Instalar e auditar dependências
+        shell: bash
+        run: |
+          docker pull "$NODE_IMAGE"
+          network="energyos-npm-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-$$"
+          proxy="$network-proxy"
+          cleanup() {
+            docker rm -f "$proxy" >/dev/null 2>&1 || true
+            docker network rm "$network" >/dev/null
+          }
+
+          cat > "$CI_ROOT/registry-proxy.cjs" <<'JS'
+          const http = require('node:http');
+          const net = require('node:net');
+          const registry = 'registry.npmjs.org';
+          const proxy = http.createServer((_, response) => response.writeHead(403).end());
+
+          proxy.on('connect', (request, client, head) => {
+            if (request.url !== registry + ':443') {
+              client.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+              return;
+            }
+
+            const upstream = net.connect({ host: registry, port: 443 });
+            upstream.once('connect', () => {
+              client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+              if (head.length) upstream.write(head);
+              client.pipe(upstream).pipe(client);
+            });
+            upstream.on('error', () => client.destroy());
+            client.on('error', () => upstream.destroy());
+            client.on('close', () => upstream.destroy());
+            upstream.setTimeout(60_000, () => upstream.destroy());
+          });
+
+          proxy.listen(3128, '0.0.0.0');
+          JS
+
+          cat > "$CI_ROOT/npm/check-registry-proxy.cjs" <<'JS'
+          const http = require('node:http');
+          const request = http.request({
+            host: 'registry-proxy',
+            port: 3128,
+            method: 'CONNECT',
+            path: 'blocked.energyos-ci.invalid:443',
+          });
+          request.on('connect', (response, socket) => {
+            socket.destroy();
+            if (response.statusCode !== 403) {
+              throw Error('Registry proxy permits an unauthorized host');
+            }
+            console.log('Registry proxy rejected an unauthorized host');
+          });
+          request.setTimeout(5_000, () => request.destroy(Error('Registry proxy timeout')));
+          request.end();
+          JS
+
+          docker network create --internal "$network" >/dev/null
+          trap cleanup EXIT
+          docker run -d --pull never --name "$proxy" --network "$network" \
+            --network-alias registry-proxy --cap-drop ALL --security-opt no-new-privileges \
+            --user "$(id -u):$(id -g)" \
+            --mount "type=bind,source=$CI_ROOT/registry-proxy.cjs,target=/proxy.cjs,readonly" \
+            "$NODE_IMAGE" node /proxy.cjs >/dev/null
+          docker network connect bridge "$proxy"
+
+          docker run --rm --pull never --network "$network" \
+            --user "$(id -u):$(id -g)" \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,source=$CI_ROOT/npm,target=/ci" \
+            --workdir /ci \
+            -e HOME=/tmp \
+            -e HTTPS_PROXY=http://registry-proxy:3128 \
+            -e NPM_CONFIG_REGISTRY=https://registry.npmjs.org/ \
+            -e NPM_CONFIG_USERCONFIG=/tmp/energyos-ci-user.npmrc \
+            -e NPM_CONFIG_GLOBALCONFIG=/dev/null \
+            -e NPM_CONFIG_IGNORE_SCRIPTS=true \
+            "$NODE_IMAGE" bash -euc '
+              test "$(node --version)" = v22.24.0
+              test "$(npm --version)" = 10.9.9
+              node check-registry-proxy.cjs
+              npm ci --ignore-scripts --no-audit --no-fund
+              status=0
+              npm audit --omit=dev --audit-level=low || status=1
+              npm audit --audit-level=low || status=1
+              exit "$status"
+            '
+          mv "$CI_ROOT/npm/node_modules" "$CI_ROOT/frontend/node_modules"
+
+      - name: Build, TypeScript e regressão sem rede
+        shell: bash
+        run: |
+          docker run --rm --pull never --network none \
+            --user "$(id -u):$(id -g)" \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --mount "type=bind,source=$CI_ROOT/frontend,target=/ci" \
+            --workdir /ci \
+            -e HOME=/tmp -e CI=true -e NEXT_TELEMETRY_DISABLED=1 \
+            -e NEXT_PUBLIC_API_URL=https://api.energyos-ci.invalid \
+            -e NEXT_PUBLIC_SUPABASE_URL=https://supabase.energyos-ci.invalid \
+            -e NEXT_PUBLIC_SUPABASE_ANON_KEY=energyos-ci-placeholder \
+            "$NODE_IMAGE" bash -euc '
+              npm run build
+              node_modules/.bin/tsc --noEmit --incremental false
+
+              for suite in \
+                published-financial-dashboard financial-analytics financial-publication \
+                reports-workspace owner-monitoring sidebar-scroll \
+                portal-customer-access portal-global-unit-scope \
+                session-renewal session-temporary mfa-session eva-stale-handoff
+              do
+                node "test/$suite.cjs"
+              done
+
+              if [ -f app/components/ApprovedFinancialCharts.tsx ]; then
+                node test/premium-financial-charts.cjs
+              fi
+            '

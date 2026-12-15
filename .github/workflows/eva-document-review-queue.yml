@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/eva-document-review-queue.yml'
+      - '.github/ci/fixtures/eva-prepared-intake.patch'
       - 'backend/src/modules/portal-workspace/automatic-intake.service*'
       - 'backend/src/modules/ocr/eva-assisted-closing.service*'
       - 'backend/src/common/services/read-deadline.ts'
@@ -34,23 +35,37 @@ permissions:
 jobs:
   queue:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          node-version: '24'
-      - run: npm ci --ignore-scripts
+          persist-credentials: false
+      - name: Prepare locked dependencies and fixture images
+        run: python3 .github/ci/legacy-isolation.py prepare --node 24 --key eva-document-review-queue-queue --fixture none --modules backend frontend
+      - name: Provision the EVA test fixture in the disposable checkout
+        run: |
+          git -C "$RUNNER_TEMP/energyos-legacy-eva-document-review-queue-queue/src" apply \
+            "$GITHUB_WORKSPACE/.github/ci/fixtures/eva-prepared-intake.patch"
+      - run: |
+          node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/modules/ocr/eva-document-review.service.spec.ts src/modules/ocr/eva-manual-preparation.spec.ts src/modules/operations/operations.service.spec.ts src/modules/portal-workspace/automatic-intake.service.spec.ts src/modules/ocr/eva-assisted-closing.service.spec.ts
         working-directory: backend
-      - run: node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/modules/ocr/eva-document-review.service.spec.ts src/modules/ocr/eva-manual-preparation.spec.ts src/modules/operations/operations.service.spec.ts src/modules/portal-workspace/automatic-intake.service.spec.ts src/modules/ocr/eva-assisted-closing.service.spec.ts
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key eva-document-review-queue-queue --fixture none --step {0}
+      - run: |
+          node test/eva-document-review-queue.cjs && node test/eva-prepared-intake-tracking.cjs && node test/eva-intake-published-completion.cjs && node test/eva-manual-preparation-queue.cjs
         working-directory: backend
-      - run: node test/eva-document-review-queue.cjs && node test/eva-prepared-intake-tracking.cjs && node test/eva-intake-published-completion.cjs && node test/eva-manual-preparation-queue.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key eva-document-review-queue-queue --fixture none --step {0}
+      - run: |
+          npm run build
         working-directory: backend
-      - run: npm run build
-        working-directory: backend
-      - run: npm ci --ignore-scripts
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key eva-document-review-queue-queue --fixture none --step {0}
+      - run: |
+          node test/eva-manual-preparation.cjs && node test/portal-invoice-reading.cjs && node test/publication-refresh.cjs && node test/documents-workspace-tabs.cjs && node test/automatic-intake.cjs && node test/eva-document-review-queue.cjs && node test/eva-assisted-closing.cjs && node test/documents-upload-routing.cjs && node test/eva-guided-review.cjs && node test/ccee-cost-review.cjs
         working-directory: frontend
-      - run: node test/eva-manual-preparation.cjs && node test/portal-invoice-reading.cjs && node test/publication-refresh.cjs && node test/documents-workspace-tabs.cjs && node test/automatic-intake.cjs && node test/eva-document-review-queue.cjs && node test/eva-assisted-closing.cjs && node test/documents-upload-routing.cjs && node test/eva-guided-review.cjs && node test/ccee-cost-review.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key eva-document-review-queue-queue --fixture none --step {0}
+      - run: |
+          npm run build
         working-directory: frontend
-      - run: npm run build
-        working-directory: frontend
-
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key eva-document-review-queue-queue --fixture none --step {0}
+      - name: Remove disposable fixture and working copy
+        if: ${{ always() }}
+        run: python3 .github/ci/legacy-isolation.py cleanup --node 24 --key eva-document-review-queue-queue --fixture none

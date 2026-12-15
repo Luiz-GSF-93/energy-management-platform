@@ -37,25 +37,37 @@ permissions:
 jobs:
   authenticated-entry:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          node-version: '24'
-      - run: npm ci --ignore-scripts
+          persist-credentials: false
+      - name: Prepare locked dependencies and fixture images
+        run: python3 .github/ci/legacy-isolation.py prepare --node 24 --key client-portal-entry-authenticated-entry --fixture none --modules backend frontend
+      - run: |
+          node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/modules/auth/auth.service.get-context.spec.ts src/modules/auth/auth.controller.platform-context.spec.ts src/common/guards/client-portal-access.spec.ts src/common/guards/client-portal-acl.spec.ts src/common/guards/portal-presentation-access.spec.ts src/modules/client-portal-licenses/portal-license.spec.ts src/modules/portal-workspace/portal-presentation.spec.ts src/common/services/portal-customer-context.spec.ts src/common/guards/tenant.guard.portal-units.spec.ts src/modules/contracts/services/portal-publication-units.spec.ts src/modules/portal-workspace/automatic-intake.portal-scope.spec.ts
         working-directory: backend
-      - run: node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/modules/auth/auth.service.get-context.spec.ts src/modules/auth/auth.controller.platform-context.spec.ts src/common/guards/client-portal-access.spec.ts src/common/guards/client-portal-acl.spec.ts src/common/guards/portal-presentation-access.spec.ts src/modules/client-portal-licenses/portal-license.spec.ts src/modules/portal-workspace/portal-presentation.spec.ts src/common/services/portal-customer-context.spec.ts src/common/guards/tenant.guard.portal-units.spec.ts src/modules/contracts/services/portal-publication-units.spec.ts src/modules/portal-workspace/automatic-intake.portal-scope.spec.ts
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key client-portal-entry-authenticated-entry --fixture none --step {0}
+      - run: |
+          node test/portal-customer-access.cjs
         working-directory: backend
-      - run: node test/portal-customer-access.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key client-portal-entry-authenticated-entry --fixture none --step {0}
+      - run: |
+          node test/eva-intake-signature-json.cjs
         working-directory: backend
-      - run: node test/eva-intake-signature-json.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key client-portal-entry-authenticated-entry --fixture none --step {0}
+      - run: |
+          npm run build
         working-directory: backend
-      - run: npm run build
-        working-directory: backend
-      - run: npm ci --ignore-scripts
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key client-portal-entry-authenticated-entry --fixture none --step {0}
+      - run: |
+          node test/portal-login.cjs && node test/client-portal.cjs && node test/session-renewal.cjs && node test/session-temporary.cjs && node test/resolve-context.mjs && node test/portal-customer-access.cjs
         working-directory: frontend
-      - run: node test/portal-login.cjs && node test/client-portal.cjs && node test/session-renewal.cjs && node test/session-temporary.cjs && node test/resolve-context.mjs && node test/portal-customer-access.cjs
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key client-portal-entry-authenticated-entry --fixture none --step {0}
+      - run: |
+          npm run build -- --webpack
         working-directory: frontend
-      - run: npm run build -- --webpack
-        working-directory: frontend
+        shell: python3 ../.github/ci/legacy-isolation.py run --node 24 --key client-portal-entry-authenticated-entry --fixture none --step {0}
+      - name: Remove disposable fixture and working copy
+        if: ${{ always() }}
+        run: python3 .github/ci/legacy-isolation.py cleanup --node 24 --key client-portal-entry-authenticated-entry --fixture none

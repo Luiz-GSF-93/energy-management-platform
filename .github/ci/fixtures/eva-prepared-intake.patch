@@ -1,0 +1,31 @@
+--- a/backend/test/eva-prepared-intake-tracking.cjs
++++ b/backend/test/eva-prepared-intake-tracking.cjs
+@@ -20,7 +20,28 @@
+  INSERT INTO eva_assisted_closing_events VALUES('00000000-0000-4000-8000-000000000002','org',1,'READY_FOR_REVIEW','Report preserved','actor');
+  INSERT INTO user_profiles VALUES('profile','actor','org','Reviewer',now());INSERT INTO user_profiles VALUES('foreign-profile','actor','foreign','Foreign reviewer',now());`);
+  await db.exec(fs.readFileSync('src/database/migrations/20261351_eva_prepared_intake_tracking.sql','utf8'));
++ // Load only the Portal catalog and witness needed by this in-memory fixture.
++ const migration=name=>fs.readFileSync('src/database/migrations/'+name,'utf8');
++ const before=(sql,marker)=>{
++  const end=sql.indexOf(marker);
++  assert.ok(end>0,marker);
++  return sql.slice(0,end);
++ };
++ await db.exec(migration('20261404_eva_intake_completion_unit_scope.sql'));
++ const catalog=before(migration('20261241_portal_scoped_runtime.sql'),'CREATE FUNCTION portal_scope.context(');
++ await db.exec(catalog+'COMMIT;');
++ const original='public.eva_intake_published_completions(text,uuid[])';
++ const {rows:[{definition}]}=await db.query('SELECT pg_get_functiondef($1::regprocedure) AS definition',[original]);
++ // The scoped body is compared by the migration. Public completion calls below exercise the actual reads.
++ await db.exec(definition.replaceAll('public.','portal_scope.'));
++ await db.exec('REVOKE ALL ON FUNCTION portal_scope.eva_intake_published_completions(text,uuid[]) FROM PUBLIC,anon,authenticated,service_role');
++ await db.query(`INSERT INTO portal_scope.routines(original_oid,original_name,source_hash,root)
++  SELECT oid,proname,portal_scope.function_signature(oid),true
++  FROM pg_proc WHERE oid=$1::regprocedure`,[original]);
++ const witness=before(migration('20261391_portal_runtime_witness.sql'),'DO $witness$');
++ await db.exec(witness+'COMMIT;');
+  await db.exec(fs.readFileSync('src/database/migrations/20261457_eva_show_current_preparation_on_source_conflict.sql','utf8'));
++ assert.equal((await db.query('SELECT portal_scope.runtime_valid() AS valid')).rows[0].valid,true);
+  const id='00000000-0000-4000-8000-000000000001',closing='00000000-0000-4000-8000-000000000002';
+  const read=async(org='org')=>(await db.query('select eva_intake_prepared_completions($1,$2::uuid[]) result',[org,[id]])).rows[0].result;
+  assert.equal((await read())[0].closingId,closing);assert.deepEqual(await read('foreign'),[]);
