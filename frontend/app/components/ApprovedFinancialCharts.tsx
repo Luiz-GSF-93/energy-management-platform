@@ -21,7 +21,8 @@ const series = {
   acrRate: {label:'TE ACR', color:'var(--energyos-acr, #b29af4)'},
   aclRate: {label:'TE ACL', color:'var(--energyos-acl, #58d6dd)'},
   pld: {label:'PLD', color:'var(--energyos-warning, #fbbf24)'},
-  demandContracted:{label:'Contratada · vigência validada',color:'var(--energyos-acr, #A78BFA)'},
+  demandContracted:{label:'Contratada',color:'var(--energyos-acr, #A78BFA)'},
+  demandTolerance:{label:'Tolerância +5%',color:'var(--energyos-acr, #A78BFA)'},
   demandMeasured:{label:'Registrada',color:'var(--energyos-cyan, #22D3EE)'},
   demandBilled:{label:'Faturada · ACL',color:'var(--energyos-primary, #2563EB)'},
   consumption:{label:'Consumo validado',color:'var(--energyos-cyan, #22D3EE)'},
@@ -36,8 +37,15 @@ const currency = (value: string | null | undefined) => {
 const monthsShort=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
 const coordinate = (value: string | null | undefined) => value != null && Number.isFinite(Number(value)) ? Number(value) : null;
 
-function linePath(values: (number | null)[], x: (i: number) => number, y: (v: number) => number) {
-  return values.map((v, i) => v === null ? '' : (i > 0 && values[i - 1] !== null ? 'L' : 'M') + x(i) + ',' + y(v)).join(' ');
+function linePath(values: (number | null)[], x: (i: number) => number, y: (v: number) => number, isolatedWidth=0) {
+  return values.map((v,i)=>{
+    if(v===null)return '';
+    const previous=values[i-1]!=null;
+    if(isolatedWidth&&!previous&&values[i+1]==null){
+      return 'M'+(x(i)-isolatedWidth/2)+','+y(v)+'L'+(x(i)+isolatedWidth/2)+','+y(v);
+    }
+    return (previous?'L':'M')+x(i)+','+y(v);
+  }).join(' ');
 }
 
 export function PublishedSavingsTrend({values}: {values:(string|null)[]}) {
@@ -111,10 +119,11 @@ function PeriodChart({title,description,months,keys,lines=[],hiddenPanel=false,c
               })}
             </g>)}
             {lines.filter(line=>visible.includes(line)).map(line=><g key={line} data-line={line}>
-              <path d={linePath(months.map(month=>coordinate(month[line])),x,y)} fill="none" stroke={series[line].color} strokeWidth="2.5"/>
+              <path d={linePath(months.map(month=>coordinate(month[line])),x,y,line==='demandContracted'||line==='demandTolerance'?step*.8:0)} fill="none" stroke={series[line].color} strokeWidth="2.5"
+                strokeDasharray={line==='demandTolerance'?'2 5':undefined} strokeLinecap={line==='demandTolerance'?'round':undefined}/>
               {months.map((month,i)=>{
                 const value=coordinate(month[line]);
-                return value===null?null:<circle key={month.month} cx={x(i)} cy={y(value)} r={month===active?5:3} fill={series[line].color}/>;
+                return value===null||line==='demandTolerance'?null:<circle key={month.month} cx={x(i)} cy={y(value)} r={month===active?5:3} fill={series[line].color}/>;
               })}
             </g>)}
             {print?null:months.map((month,i)=><rect key={month.month} x={left+step*i} y={top} width={step} height={bottom-top}
@@ -163,7 +172,7 @@ export function InvoiceTrend({title,description,unit,months,referenceMonth,deman
  title:string;description:string;unit:string;months:ChartMonth[];referenceMonth:string;demand?:boolean;
 }){
  const available=(key:Key)=>months.some(month=>month[key]!=null);
- const keys:Key[]=demand?(['demandMeasured','demandContracted','demandBilled'] as const).filter(available):['consumption'];
+ const keys:Key[]=demand?(['demandMeasured','demandContracted','demandTolerance','demandBilled'] as const).filter(available):['consumption'];
  return <PeriodChart title={title} description={description} months={months} keys={keys}
-  lines={demand?['demandContracted','demandBilled']:[]} unit={unit} referenceMonth={referenceMonth} compact/>;
+  lines={demand?['demandContracted','demandTolerance','demandBilled']:[]} unit={unit} referenceMonth={referenceMonth} compact/>;
 }
