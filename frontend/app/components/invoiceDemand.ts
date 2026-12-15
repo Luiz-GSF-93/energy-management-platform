@@ -20,6 +20,19 @@ export function registeredContractDemand(unit:Unit|null,post:Post){
  return positive(post==='single'?unit.contracted_demand:post==='peak'?unit.contracted_demand_peak:unit.contracted_demand_off_peak);
 }
 
+export function publishedContractDemand(measurements:Record<string,string|null>|undefined,post:Post){
+ const key=post==='single'?'unit:contracted_demand':post==='peak'?'unit:contracted_demand_peak':'unit:contracted_demand_off_peak';
+ return positive(measurements?.[key]);
+}
+
+export function demandTolerance(contracted:string|null){
+ if(contracted===null||!/^\d+(\.\d+)?$/.test(contracted))return null;
+ const [whole,decimals='']=contracted.split('.');
+ const product=(BigInt(whole+decimals)*BigInt(105)).toString().padStart(decimals.length+3,'0');
+ const point=product.length-decimals.length-2;
+ return product.slice(0,point)+'.'+product.slice(point);
+}
+
 export function contractDemandInMonth(periods:Period[],month:string,post:Post){
  const lastDay=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),0)).toISOString().slice(0,10);
  const candidates=periods.filter(period=>period.start_date<=month+'-01'&&period.end_date>=lastDay);
@@ -41,5 +54,5 @@ export async function readInvoiceDemand(scope:Scope,includeHistory:boolean,signa
  const approved=new Set(history.approvals.filter(sameUnit).map(value=>value.period_id));
  const documents=new Set(history.documents.map(value=>value.id));
  return {unit,periods:scoped.filter(period=>approved.has(period.id)&&period.document_hash&&
-  documents.has(period.document_id)&&!scoped.some(other=>other.supersedes_id===period.id))};
+  documents.has(period.document_id)&&!scoped.some(other=>approved.has(other.id)&&other.supersedes_id===period.id))};
 }

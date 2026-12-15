@@ -165,7 +165,7 @@ function reportResponse(path,org='org'){
   const fixture=reportResponse(path);
   const primary=fixture.primary;
   for(const line of primary.invoices){
-   line.measurements.measurements={demandSingle:'187',consumptionTotal:'164600',consumptionPeak:'19130'};
+   line.measurements.measurements={demandSingle:'187',consumptionTotal:'164600',consumptionPeak:'19130','unit:contracted_demand':'150',reactiveBilledPeakKwh:'8',reactiveBilledOffPeakKwh:'21'};
    line.measurements.billedDemand.ACL.single='210';
    line.scenarios[0]={scenario:'ACL',additional:'120',subtotal:'37742.79',entries:[{id:'network',group:'ADDITIONAL',label:'Encargo de rede ACL',amount:'120',revision:1,source:'Rubrica validada'}]};
   }
@@ -177,7 +177,8 @@ function reportResponse(path,org='org'){
  ok(Boolean(invoiceView)&&dom.window.location.hash==='#relatorio-faturas','invoice report has the original navigation entry and a local deep link');
  const monthUrl=new URL('https://test.invalid'+invoiceCalls[1][0]),historyUrl=new URL('https://test.invalid'+invoiceCalls[2][0]);
  ok(monthUrl.searchParams.get('from')===monthUrl.searchParams.get('to')&&historyUrl.searchParams.get('unitId')==='u','monthly and unit history read through the published report endpoint');
- ok(invoiceView.textContent.includes('187 kW')&&invoiceView.textContent.includes('210 kW')&&invoiceView.textContent.includes('Sem vigência validada no mês'),'registered and billed demand stay separate from the unavailable contract');
+ ok(invoiceView.textContent.includes('187 kW')&&invoiceView.textContent.includes('210 kW')&&invoiceView.textContent.includes('150 kW'),'registered and billed demand stay separate from the published contract');
+ ok(Boolean(invoiceView.querySelector('[data-line="demandContracted"] path'))&&invoiceView.querySelector('[data-line="demandTolerance"] path')?.getAttribute('stroke-dasharray')==='2 5','adds a solid contracted series and a separate dotted five-percent series');
  const demandLegend=[...invoiceView.querySelectorAll('button')].find(el=>el.textContent==='Registrada');
  await act(async()=>demandLegend.click());
  ok(demandLegend.getAttribute('aria-pressed')==='false','invoice demand legend can hide the registered series');
@@ -205,7 +206,9 @@ function reportResponse(path,org='org'){
  ok(lateInvoices[0].options.signal.aborted,'a new invoice request cancels the previous month');
  await act(async()=>lateInvoices[0].resolve(reportResponse(lateInvoices[0].path)));
  ok(!text().includes('Competência consultada'),'an aborted invoice response cannot restore the previous month');
- const {contractDemandInMonth,registeredContractDemand}=require('../app/components/invoiceDemand.ts');
+ const {contractDemandInMonth,demandTolerance,publishedContractDemand,registeredContractDemand}=require('../app/components/invoiceDemand.ts');
+ ok(publishedContractDemand({'unit:contracted_demand':'150'},'single')==='150'&&publishedContractDemand({'unit:contracted_demand':'150'},'peak')===null,'uses the published contractual reference for the matching demand post');
+ ok(Number(demandTolerance('150'))===157.5&&Number(demandTolerance('136.08'))===142.884&&demandTolerance(null)===null,'the tolerance uses the approved demand plus five percent and skips gaps');
  const contractUnit={tariff_modality:'GREEN',contracted_demand:210};
  const contractPeriod={id:'period',start_date:'2026-11-01',end_date:'2026-11-30',modality:'GREEN',single_kw:'208'};
  ok(registeredContractDemand(contractUnit,'single')==='210'&&registeredContractDemand(contractUnit,'peak')===null,'unique contracted demand comes from the Green modality registration');

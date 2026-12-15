@@ -10,7 +10,7 @@ import PublishedCostComposition from './PublishedCostComposition';
 import {financialDisplay} from './PublishedFinancialDashboard';
 import {publishedAdditionalLabel,readFinancialReport,type Analytics,type Invoice,type Result} from './financialReport';
 import styles from './FinancialInvoiceReport.module.css';
-import {contractDemandInMonth,readInvoiceDemand,registeredContractDemand} from './invoiceDemand';
+import {contractDemandInMonth,demandTolerance,publishedContractDemand,readInvoiceDemand,registeredContractDemand} from './invoiceDemand';
 
 type Selection={month:string;customerId:string;unitId:string};
 type Customer={id:string;name:string};
@@ -122,7 +122,7 @@ export default function FinancialInvoiceReport({organizationId,organizationName,
   }).catch(()=>{if(!controller.signal.aborted)setHistoryState('error');});
   return ()=>controller.abort();
  },[confirmed,demandView,historyUnit,historyFrom,historyTo,invoice,organizationId,request]);
- const scopedUnit=invoice?knownUnits.find(unit=>unit.id===invoice.unitId):undefined;
+ const scopedUnit=knownUnits.find(unit=>unit.id===(request.unitId||invoice?.unitId));
  const scopeKey=scopedUnit?JSON.stringify([organizationId,scopedUnit.id,scopedUnit.customerId,canViewDemandHistory]):'';
  useEffect(()=>{
   if(tab!=='demand'||!scopedUnit||!canViewUnits)return;
@@ -145,7 +145,9 @@ export default function FinancialInvoiceReport({organizationId,organizationName,
   setRequest(previous=>({...draft,revision:previous.revision+1}));
  };
  const seriesInvoices=history?.invoices??(invoice?[invoice]:[]);
- const availablePosts=demandPosts.filter(post=>seriesInvoices.some(row=>measure(row,post.measurement)!=null||billed(row,post.key)!=null));
+ const availablePosts=demandPosts.filter(post=>seriesInvoices.some(row=>measure(row,post.measurement)!=null||
+  billed(row,post.key)!=null||publishedContractDemand(row.measurements?.measurements,post.key)!=null)||
+  (demandSource?.periods??[]).some(period=>period.modality===(post.key==='single'?'GREEN':'BLUE')));
  const post=availablePosts.find(value=>value.key===postChoice)
   ??availablePosts.find(value=>measure(invoice,value.measurement)!=null)
   ??availablePosts.find(value=>seriesInvoices.some(row=>measure(row,value.measurement)!=null))
@@ -155,7 +157,9 @@ export default function FinancialInvoiceReport({organizationId,organizationName,
  if(invoice)historyByMonth.set(invoice.month,invoice);
  const demandLabel=measure(invoice,post.measurement);
  const billedLabel=billed(invoice,post.key);
- const contracted=currentMonth?contractDemandInMonth(demandSource?.periods??[],currentMonth,post.key):null;
+ const contractReference=(month:string,row:Invoice|undefined)=>publishedContractDemand(row?.measurements?.measurements,post.key)
+  ??contractDemandInMonth(demandSource?.periods??[],month,post.key);
+ const contracted=currentMonth?contractReference(currentMonth,invoice):null;
  const contractedCurrent=registeredContractDemand(demandSource?.unit??null,post.key);
  const contractedLabel=post.key==='single'?'Demanda única contratada':'Demanda contratada · '+post.label;
  const document=invoiceDocument(invoice);
@@ -233,8 +237,11 @@ export default function FinancialInvoiceReport({organizationId,organizationName,
        {availablePosts.map(item=><option key={item.key} value={item.key}>{item.label}</option>)}
       </select></label>:<span>{availablePosts[0]?.label??''}</span>}
      </header>
-     <InvoiceTrend title="Demanda por competência" description="Demanda registrada e faturada são séries distintas. Meses sem medição ficam sem marca." unit="kW" demand referenceMonth={currentMonth??''}
-      months={historicalOptions.map(month=>({month,demandMeasured:measure(historyByMonth.get(month),post.measurement),demandContracted:contractDemandInMonth(demandSource?.periods??[],month,post.key),demandBilled:billed(historyByMonth.get(month),post.key)}))}/>
+     <InvoiceTrend title="Demanda por competência" description="A linha pontilhada marca 105% da demanda contratada. Meses sem leitura publicada ficam sem marca." unit="kW" demand referenceMonth={currentMonth??''}
+      months={historicalOptions.map(month=>{
+       const row=historyByMonth.get(month),demandContracted=contractReference(month,row);
+       return {month,demandMeasured:measure(row,post.measurement),demandContracted,demandTolerance:demandTolerance(demandContracted),demandBilled:billed(row,post.key)};
+      })}/>
      {historyState==='loading'&&historyUnit?<p role="status">Consultando histórico de demanda…</p>:null}
      {historyState==='error'?<p role="status">Histórico indisponível ou com versão divergente. Consulte novamente para atualizar.</p>:null}
     </section>
@@ -246,7 +253,7 @@ export default function FinancialInvoiceReport({organizationId,organizationName,
       <div><dt>{contractedLabel}</dt><dd>{contracted==null?'Sem vigência validada no mês':measurementValue(contracted,'kW')}</dd></div>
       {contracted==null&&contractedCurrent!=null?<div><dt>Contratada · cadastro atual</dt><dd>{measurementValue(contractedCurrent,'kW')}</dd></div>:null}
      </dl>
-     <p>O histórico usa somente vigências contratuais validadas. O cadastro atual é apenas uma referência. Utilização e ultrapassagem faturada não estão discriminadas neste relatório.</p>
+     <p>A demanda contratada segue o fechamento publicado ou a vigência validada da competência. O cadastro atual é exibido como referência quando necessário. A linha pontilhada indica o limite para comparar a demanda registrada.</p>
     </section>
    </div>:null}
    {tab==='consumption'?<div className={styles.board}>
