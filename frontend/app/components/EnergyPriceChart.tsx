@@ -3,7 +3,7 @@ import {useId,useState} from 'react';
 import styles from './EnergyPriceChart.module.css';
 
 export type EnergyPriceMonth={availablePrices?:{acr:string|null;acl:string|null;coveredUnits:number;expectedUnits:number}|null;month:string;acr:string|null;acl:string|null;pld:string|null;pldSpread5?:string|null;pldSpread10?:string|null;pldSpread15?:string|null;scorePercent:string|null;taxBasis?:string;priceNotice?:string;aclVsPldPercent?:string|null;comparisons?:{key:string;label:string;percent:string|null;basis:string}[]};
-const series=[{key:'acr',label:'Perfil ACR · referência TE',color:'#fbbf24'},{key:'pld',label:'PLD · CCEE',color:'#38bdf8'},{key:'acl',label:'Perfil ACL · valor contratado',color:'#4ade80'},{key:'pldSpread5',label:'Mercado · PLD + 5% estimado',color:'#a78bfa'},{key:'pldSpread10',label:'Mercado · PLD + 10% estimado',color:'#fb923c'},{key:'pldSpread15',label:'Mercado · PLD + 15% estimado',color:'#f472b6'}] as const;
+const series=[{key:'acr',label:'Perfil ACR · referência TE',color:'var(--energyos-acr, #fbbf24)'},{key:'pld',label:'PLD · CCEE',color:'var(--energyos-warning, #38bdf8)'},{key:'acl',label:'Perfil ACL · valor contratado',color:'var(--energyos-acl, #4ade80)'},{key:'pldSpread5',label:'Mercado · PLD + 5% estimado',color:'#a78bfa'},{key:'pldSpread10',label:'Mercado · PLD + 10% estimado',color:'#fb923c'},{key:'pldSpread15',label:'Mercado · PLD + 15% estimado',color:'#f472b6'}] as const;
 const monthNames=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
 const price=(value:string|null)=>value===null?'Não disponível':'R$ '+Number(value).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'/MWh';
 

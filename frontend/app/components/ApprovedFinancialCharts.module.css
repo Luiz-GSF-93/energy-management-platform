@@ -1,1 +1,60 @@
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1rem}.chart{margin:0;padding:1rem;border:1px solid #43647d;border-radius:12px;min-width:0}.chart figcaption{font-weight:700;margin-bottom:1rem}.month{padding:.5rem 0;border-top:1px solid #34516a}.month p{font-size:.85rem}.month span{font-size:.85rem;overflow-wrap:anywhere}.track{height:8px;background:#263d52;border-radius:4px;overflow:hidden;margin:.3rem 0 .6rem}.track span{display:block;height:100%}.value{background:#59cee2}.acr{background:#b49aff}.negative{background:#ed839a}@media print{.grid{display:block}.chart{break-inside:avoid;margin-bottom:1rem}.track{print-color-adjust:exact}}
+.grid {display:grid; gap:1rem; min-width:0}
+.chart {min-width:0; margin:0; padding:clamp(.8rem,2vw,1.25rem); border:1px solid var(--color-border); border-radius:12px; background:var(--color-surface)}
+.chart figcaption {font-weight:700; font-size:1rem; letter-spacing:-.025em; color:var(--color-text)}
+.chart p {margin:.35rem 0 .75rem; color:var(--color-text-muted); font-size:.82rem}
+.legend {display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; margin:.75rem 0 .3rem}
+.legend button,.months button {background:transparent; color:var(--color-text); font:inherit; cursor:pointer; border:1px solid transparent; border-radius:6px; min-height:2rem; font-size:.76rem}
+.legend button {display:inline-flex; align-items:center; gap:.4rem; padding:.3rem .55rem}
+.legend button[aria-pressed=false] {text-decoration:line-through; color:var(--color-text-muted)}
+.legend button:hover,.months button:is(:hover,[aria-pressed=true]) {background:#183444; border-color:#396071;color:#9af0f2}
+.legend i {width:.55rem;height:.55rem;border-radius:2px}
+.legend small {margin-inline-start:auto;color:var(--color-text-muted)}
+.scroll {overflow-x:auto; scrollbar-width:thin; padding-block-end:.2rem}
+.plot {width:100%; display:block; overflow:visible}
+.plot text {font-size:11px; fill:var(--color-text-muted)}
+.gridline {stroke:var(--color-border);stroke-dasharray:3 5}
+.zero {stroke:var(--color-text-muted)}
+.active {fill:#274152;opacity:.54}
+.months {display:flex}
+.months button {flex:1; min-width:0; padding:0; white-space:nowrap; color:var(--color-text-muted)}
+.legend button:focus-visible,.months button:focus-visible {outline:2px solid #58d6dd;outline-offset:-2px}
+.tooltip,.chart .empty {display:flex; flex-wrap:wrap; align-content:center; gap:.25rem .9rem; min-height:3.25rem; margin-top:.5rem; padding:.55rem .75rem; font-size:.78rem; color:var(--color-text-muted);border:1px solid var(--color-border);border-radius:7px}
+.tooltip b {color:var(--color-text);font-variant-numeric:tabular-nums}
+.sparkline {width:min(100%,14rem); height:auto}
+@media print {
+ .chart {background:white!important;color:black;border-color:#888;break-inside:avoid}
+ .chart figcaption,.chart p,.tooltip,.tooltip b,.months button,.legend button,.legend small {color:black!important}
+ .plot text {fill:black}
+ .plot,.sparkline {print-color-adjust:exact}
+ .scroll {overflow:visible}
+ .scroll>div {min-width:0!important}
+}
+
+.compact {padding:.85rem}
+.compact p {margin:.2rem 0 .35rem}
+.compact .legend {margin:.35rem 0 .15rem}
+.compact .tooltip {min-height:2.5rem;margin-top:.25rem;padding:.4rem .55rem}
+.compact .months button {font-size:.69rem}
+.compact .plot text {font-size:11px}
+@media print {
+ .chart[hidden] {display:block!important}
+}
+
+.plotFrame {position:relative}
+.compact figcaption {display:flex;align-items:center;gap:.55rem}
+.compact .tooltip {border:0;background:var(--color-background);margin-top:.4rem}
+.hoverTooltip {position:absolute;top:.4rem;z-index:1;transform:translateX(-50%);display:grid;gap:.2rem;max-width:12.5rem;width:max-content;padding:.5rem .65rem;border:1px solid var(--color-control-border);border-radius:8px;background:var(--color-background);color:var(--color-text);font-size:.73rem;pointer-events:none}
+@media print {.hoverTooltip{display:none}}
+
+.compact .plot {max-height:184px;overflow:hidden}
+.compact .tooltip {min-height:32px;font-size:.75rem}
+@media screen {
+ .compact > p:not(.empty) {position:absolute;width:1px;height:1px;margin:0;clip-path:inset(50%);overflow:hidden}
+}
+
+@media screen {
+ .compact[data-tariff-chart] .tooltip {max-height:59px;overflow:auto}
+}
+@media screen and (max-width:30rem) {
+ .compact .months button {font-size:.61rem;letter-spacing:-.02em}
+}

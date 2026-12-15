@@ -6,7 +6,7 @@ import EnergyOSLogo from '@/app/components/EnergyOSLogo';
 import {
   BookOpen, Settings, BarChart3,
   Building2, LayoutGrid, ShieldCheck, UsersRound, FileSignature, Files, ContactRound, PanelLeftClose, PanelLeftOpen,
-  LogOut, CalendarDays,ClipboardList,CalendarClock,TrendingUp,Bell,ChevronDown,ScanEye,MapPinned,
+  LogOut, CalendarDays,ClipboardList,CalendarClock,TrendingUp,Bell,ChevronDown,ScanEye,MapPinned,Zap,
 } from 'lucide-react';
 import {
   ChangeEvent,
@@ -27,8 +27,18 @@ import { useAuth } from '@/app/providers';
 const roleLabels: Record<string,string> = {admin_platform:'Owner da plataforma',platform_administrator:'Administrador da plataforma',platform_finance:'Financeiro da plataforma',platform_support:'Suporte da plataforma',admin_org:'Administrador da organização',gestor:'Gestor',operacional:'Operador',consulta:'Consulta'};
 const navigationIcons:Record<string,typeof BarChart3>={'eva-knowledge':BookOpen,'platform-sales':ContactRound,'platform-reconciliation':TrendingUp,'platform-support':ClipboardList,'platform-team':UsersRound,'platform-communications':Bell,settings:Settings,dashboard:BarChart3,organizations:Building2,plans:LayoutGrid,'energy-map':MapPinned,'trading-hub':TrendingUp,'platform-costs':TrendingUp,licenses:ShieldCheck,setup:ContactRound,'ccee-data':TrendingUp,'ccee-registrations':FileSignature,'acl-admissions':FileSignature,contracts:FileSignature,documents:Files,'ocr-audit':ScanEye,users:UsersRound,agenda:CalendarDays,requests:ClipboardList,events:CalendarClock,pld:TrendingUp,notifications:Bell};
 
+const sections = [
+  {label:'Visão geral', icon:BarChart3, routes:['dashboard']},
+  {label:'Gestão de energia', icon:Zap, routes:['setup','contracts','acl-admissions']},
+  {label:'Mercado e inteligência', icon:TrendingUp, routes:['energy-map','tariff-intelligence','trading-hub']},
+  {label:'CCEE', icon:Building2, routes:['ccee-data','ccee-registrations']},
+  {label:'Auditoria e documentos', icon:Files, routes:['audit','ocr-audit','documents','platform-audit','platform-stability']},
+] as const;
+
 let sidebarMemory:{scope:string;top:number;operation:boolean;reports:boolean}|null=null;
-export default function Sidebar({collapsed=false,onToggle}:{collapsed?:boolean;onToggle?:()=>void}={}) {
+import {DashboardEvaShortcut} from './BackofficeEvaShortcut';
+
+export default function Sidebar({collapsed=false,mobileOpen=false,dashboardEva=false,onToggle}:{collapsed?:boolean;mobileOpen?:boolean;dashboardEva?:boolean;onToggle?:()=>void}={}) {
   const router = useRouter();
   const pathname=usePathname();
 
@@ -134,8 +144,17 @@ export default function Sidebar({collapsed=false,onToggle}:{collapsed?:boolean;o
   const operationIndex=operationItems.findIndex(item=>pathname===item.href);
   const activeIndex=navigationItems.findIndex(item=>pathname===item.href||pathname.startsWith(item.href+'/'));
 
+  const menuSections: {label:string;icon:typeof BarChart3;items:typeof navigationItems}[] = sections.map(({label,icon,routes})=>({
+    label, icon, items:navigationItems.filter(item=>routes.some(route=>item.href==='/backoffice/'+route)),
+  }));
+  const assigned = new Set(menuSections.flatMap(section=>section.items));
+  menuSections.push({label:'Administração', icon:Settings, items:navigationItems.filter(item=>!assigned.has(item))});
+
+  const [groupStates,setGroupStates]=useState<{scope:string;values:Record<string,boolean>}>({scope:'',values:{}});
+  const groupValues=groupStates.scope===scrollScope?groupStates.values:{};
+
   return (
-    <aside ref={menu} className="backoffice-sidebar" aria-label="Menu EnergyOS" onScroll={e=>{if(sidebarMemory?.scope===scrollScope)sidebarMemory.top=e.currentTarget.scrollTop;}}>
+    <aside id="energyos-navigation" data-mobile-open={mobileOpen} ref={menu} className="backoffice-sidebar" aria-label="Menu EnergyOS" onScroll={e=>{if(sidebarMemory?.scope===scrollScope)sidebarMemory.top=e.currentTarget.scrollTop;}}>
       <button className="backoffice-sidebar__toggle" type="button" onClick={onToggle} aria-label={collapsed?'Expandir menu':'Recolher menu'} aria-expanded={!collapsed} title={collapsed?'Expandir menu':'Recolher menu'}>{collapsed?<PanelLeftOpen size={20}/>:<PanelLeftClose size={20}/>}</button>
       <header className="backoffice-brand">
         <div className="backoffice-brand__symbol"><EnergyOSLogo compact className="backoffice-brand__icon" /></div>
@@ -202,12 +221,20 @@ export default function Sidebar({collapsed=false,onToggle}:{collapsed?:boolean;o
         </div>
       ) : null}
 
-      <nav
-        className="backoffice-nav"
-        aria-label="Administração"
-      >
-        {activeIndex>=0?<span className="backoffice-nav__indicator" aria-hidden="true" style={{transform:`translateY(${activeIndex*56}px)`}}/>:null}
-        {navigationItems.map((item,index) => {const Icon=navigationIcons[item.href.split('/').pop()||'']||LayoutGrid;return (
+      {menuSections.filter(({items})=>items.length).map(({label,icon:GroupIcon,items},position)=>{
+        const overview=label==='Visão geral';
+        const current=items.some(item=>item===navigationItems[activeIndex]);
+        const open=overview||(groupValues[label]??current);
+        const groupId='energyos-menu-group-'+position;
+        return <nav key={label} className="backoffice-nav premium-nav-section" aria-label={label}>
+        {overview?<p className="premium-nav-label" aria-hidden="true">{label}</p>:
+          <button className="backoffice-nav__link premium-group-toggle" type="button" aria-expanded={open}
+            aria-controls={groupId} onClick={()=>setGroupStates({scope:scrollScope,values:{...groupValues,[label]:!open}})}>
+            <GroupIcon size={17} className="backoffice-nav__icon" aria-hidden="true"/>
+            <span className="backoffice-nav__label">{label}</span><ChevronDown size={14} aria-hidden="true"/>
+          </button>}
+        <div id={groupId} className="premium-group-links" data-open={open}>
+        {items.map(item => {const index=navigationItems.indexOf(item); const Icon=navigationIcons[item.href.split('/').pop()||'']||LayoutGrid;return (
           <Link
             key={item.href}
             scroll={false} href={item.href}
@@ -225,7 +252,9 @@ export default function Sidebar({collapsed=false,onToggle}:{collapsed?:boolean;o
             <span className="backoffice-nav__label">{item.label}</span>
           </Link>
         );})}
-      </nav>
+        </div>
+        {overview&&dashboardEva?<DashboardEvaShortcut/>:null}
+      </nav>;})}
 
       {operationItems.length?<section className="operation-menu"><button className="backoffice-nav__link operation-menu__toggle" type="button" onClick={()=>setOperationOpen(v=>!v)} aria-expanded={operationOpen} aria-controls="operation-submenu" aria-label="Operação" title={collapsed?'Operação':undefined}><CalendarDays size={20} className="backoffice-nav__icon"/><span className="backoffice-nav__label">Operação</span>{!collapsed?<ChevronDown size={16}/>:null}</button>{operationOpen?<nav id="operation-submenu" className="backoffice-nav operation-submenu" aria-label="Operação">{operationIndex>=0?<span className="backoffice-nav__indicator" aria-hidden="true" style={{transform:`translateY(${operationIndex*56}px)`}}/>:null}{operationItems.map((item,index)=>{const Icon=navigationIcons[item.href.split('/').pop()||'']||LayoutGrid;return <Link key={item.href} scroll={false} href={item.href} aria-label={item.label} aria-current={index===operationIndex?'page':undefined} title={collapsed?item.label:undefined} className={`backoffice-nav__link${index===operationIndex?' backoffice-nav__link--active':''}`}><Icon size={20} className="backoffice-nav__icon"/><span className="backoffice-nav__label">{item.label}</span></Link>;})}</nav>:null}</section>:null}
 
