@@ -20,7 +20,7 @@ export class BackofficePreparedFinanceService {
     this.buildAnnual ??= build;
   }
 
-  async read(tenant: TenantContext, year: number) {
+  async read(tenant: TenantContext, year: number, through: string) {
     if (!this.enabled() || Date.now() < this.readRetryAt || tenant.individualPermissions || tenant.portalCustomerScope) return null;
     const result = await this.db.getClient().rpc('backoffice_finance_view', {
       p_org: tenant.organizationId,
@@ -35,10 +35,12 @@ export class BackofficePreparedFinanceService {
       this.logger.warn('BACKOFFICE_FINANCE_SNAPSHOT_UNAVAILABLE');
       return null;
     }
-    if (result.data?.organizationId !== tenant.organizationId ||
-        result.data?.primary?.period?.from !== year + '-01' ||
-        result.data?.primary?.period?.to !== year + '-12') return null;
-    return result.data;
+    if (result.data?.organizationId !== tenant.organizationId) return null;
+    const { yearToDate, ...annual } = result.data;
+    const report = through === year + '-12' ? annual : yearToDate;
+    if (report?.organizationId !== tenant.organizationId || report.primary?.period?.from !== year + '-01' ||
+        report.primary?.period?.to !== through) return null;
+    return report;
   }
 
   async runOnce() {
