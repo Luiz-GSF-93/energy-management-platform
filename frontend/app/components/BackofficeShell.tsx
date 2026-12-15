@@ -52,7 +52,7 @@ export default function BackofficeShell({
         <div className={financialDashboard?'environment-topbar environment-topbar--finance':'environment-topbar'}>
           <button ref={mobileToggle} className="premium-mobile-menu" type="button" aria-expanded={mobileOpen} aria-controls="energyos-navigation"
             onClick={()=>setMobilePath(mobileOpen?null:pathname)}><Menu aria-hidden="true" size={18}/> Menu</button>
-          <div className="premium-breadcrumb"><span>{financialDashboard?'Administração':'Workspace'}</span><ChevronRight aria-hidden="true" size={14}/><strong>{financialDashboard?'Visão geral':pathname==='/backoffice/dashboard'?'Dashboard':'Backoffice'}</strong></div>
+          <div className="premium-breadcrumb"><span>{financialDashboard?'Administração':'Workspace'}</span><ChevronRight aria-hidden="true" size={14}/><strong>{financialDashboard?<><span>Visão geral</span><span className="premium-breadcrumb__executive">Relatório executivo</span></>:pathname==='/backoffice/dashboard'?'Dashboard':'Backoffice'}</strong></div>
           <div className="backoffice-topbar-actions">
             {isOrganizationAuthContext(context)&&!context.accessMode&&['admin_org','gestor','operacional'].includes(context.currentOrganization.role)?<Link className="operation-bell" href="/backoffice/support">Atendimento Central</Link>:null}<AuditSecurityBell/><TradingApprovalBell/><OperationNotificationBell />
           </div>

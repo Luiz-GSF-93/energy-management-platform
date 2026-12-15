@@ -58,3 +58,15 @@
 @media screen and (max-width:30rem) {
  .compact .months button {font-size:.61rem;letter-spacing:-.02em}
 }
+
+
+@media print {
+ [data-print-chart].chart {margin:0 0 5mm;padding:3mm 0;border:0;border-bottom:1px solid #d5dfea}
+ [data-print-chart].chart figcaption {font-size:12pt}
+ [data-print-chart].chart p {font-size:10pt;margin:1.5mm 0}
+ [data-print-chart] .legend {margin:2mm 0;font-size:9pt;gap:5mm}
+ [data-print-chart] .legend span {display:inline-flex;align-items:center;gap:1.4mm}
+ [data-print-chart] .legend i {print-color-adjust:exact}
+ [data-print-chart] .plot {width:100%;height:auto}
+ [data-print-chart] .plot text {font-size:13px}
+}

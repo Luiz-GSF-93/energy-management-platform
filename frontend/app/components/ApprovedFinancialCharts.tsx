@@ -53,8 +53,8 @@ export function PublishedSavingsTrend({values}: {values:(string|null)[]}) {
   </svg>;
 }
 
-function PeriodChart({title,description,months,keys,lines=[],hiddenPanel=false,compact=false,unit="R$", referenceMonth}:{
-  title:string; description:string; months:ChartMonth[]; keys:Key[]; lines?:Key[]; hiddenPanel?:boolean; compact?:boolean; unit?:string; referenceMonth?:string;
+function PeriodChart({title,description,months,keys,lines=[],hiddenPanel=false,compact=false,unit="R$", referenceMonth, print=false}:{
+  title:string; description:string; months:ChartMonth[]; keys:Key[]; lines?:Key[]; hiddenPanel?:boolean; compact?:boolean; unit?:string; referenceMonth?:string; print?:boolean;
 }) {
   const id = useId();
   const [hidden,setHidden] = useState<Key[]>([]);
@@ -66,8 +66,8 @@ function PeriodChart({title,description,months,keys,lines=[],hiddenPanel=false,c
   const low = Math.min(0,...values);
   const high = Math.max(0,...values);
   const span = high - low || 1;
-  const width = Math.max(360, months.length * (compact?38:49) + 78), height = compact?188:228;
-  const left = 60, right = width - 8, top = 14, bottom = height - 20;
+  const width = print?680:Math.max(360, months.length * (compact?38:49) + 78), height = print?253:compact?188:228;
+  const left = print?84:60, right = width - 8, top = 14, bottom = height - (print?25:20);
   const step = (right - left) / Math.max(1,months.length);
   const x = (i:number) => left + step * (i + .5);
   const y = (n:number) => bottom - (n - low) * (bottom - top) / span;
@@ -83,23 +83,24 @@ function PeriodChart({title,description,months,keys,lines=[],hiddenPanel=false,c
     return Number(value).toLocaleString('pt-BR',{maximumFractionDigits:6})+' '+unit;
   };
   const compactNumber = new Intl.NumberFormat('pt-BR',{notation:'compact',maximumFractionDigits:1});
-  return <figure data-invoice-trend={referenceMonth!==undefined?true:undefined} data-tariff-chart={unit==='R$/MWh'?true:undefined} className={compact?`${styles.chart} ${styles.compact}`:styles.chart} aria-labelledby={id} hidden={hiddenPanel}>
+  return <figure data-print-chart={print||undefined} data-invoice-trend={referenceMonth!==undefined?true:undefined} data-tariff-chart={unit==='R$/MWh'?true:undefined} className={compact?`${styles.chart} ${styles.compact}`:styles.chart} aria-labelledby={id} hidden={hiddenPanel}>
     <figcaption id={id}>{compact?<BarChart3 size={19} aria-hidden="true"/>:null}{title}</figcaption>
     <p>{description}</p>
     {hasData ? <>
-      <div className={styles.legend} role="group" aria-label="Séries visíveis">
-        {keys.map(key=><button key={key} type="button" aria-pressed={!hidden.includes(key)}
+      <div className={styles.legend} role={print?undefined:"group"} aria-label={print?"Legenda":"Séries visíveis"}>
+        {keys.map(key=>print?<span key={key}><i aria-hidden="true" style={{background:series[key].color}}/>{series[key].label}</span>:<button key={key} type="button" aria-pressed={!hidden.includes(key)}
           onClick={()=>setHidden(current=>current.includes(key)?current.filter(item=>item!==key):[...current,key])}>
           <i aria-hidden="true" style={{background:series[key].color}}/>{series[key].label}
         </button>)}
         <small>{unit}</small>
       </div>
       <div className={styles.scroll}>
-        <div className={styles.plotFrame} style={{minWidth:compact?undefined:width}}>
-          <svg className={styles.plot} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio={compact?"none":undefined} role="img" aria-label={title+". Valores disponíveis nos botões por competência."}>
+        <div className={styles.plotFrame} style={{minWidth:compact||print?undefined:width}}>
+          <svg className={styles.plot} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio={compact?"none":undefined} role="img" aria-label={print?title:title+". Valores disponíveis nos botões por competência."}>
             {ticks.map(tick=><g key={tick}><line x1={left} x2={right} y1={y(tick)} y2={y(tick)} className={tick===0?styles.zero:styles.gridline}/>
               <text x={left-8} y={y(tick)+4} textAnchor="end">{compactNumber.format(tick)}</text></g>)}
             {months.map((month,i)=><g key={month.month}>
+              {print?<text x={x(i)} y={height-6} textAnchor="middle">{month.month.slice(5)+'/'+month.month.slice(2,4)}</text>:null}
               {month===active||month.month===referenceMonth?<rect className={styles.active} x={left+step*i} width={step} y={top} height={bottom-top} rx="4"/>:null}
               {bars.map((key,j)=>{
                 const value=coordinate(month[key]);
@@ -116,7 +117,7 @@ function PeriodChart({title,description,months,keys,lines=[],hiddenPanel=false,c
                 return value===null?null:<circle key={month.month} cx={x(i)} cy={y(value)} r={month===active?5:3} fill={series[line].color}/>;
               })}
             </g>)}
-            {months.map((month,i)=><rect key={month.month} x={left+step*i} y={top} width={step} height={bottom-top}
+            {print?null:months.map((month,i)=><rect key={month.month} x={left+step*i} y={top} width={step} height={bottom-top}
               fill="transparent" onPointerEnter={()=>setHovered(month.month)} onPointerLeave={()=>setHovered(null)}
               onClick={()=>setSelected(month.month)}/>)}
           </svg>
@@ -124,16 +125,16 @@ function PeriodChart({title,description,months,keys,lines=[],hiddenPanel=false,c
             style={{left:`${Math.min(77,Math.max(26,x(months.indexOf(active))/width*100))}%`}}>
             <strong>{active.month}</strong>{visible.map(key=><span key={key}>{series[key].label}: <b>{formatted(active[key])}</b></span>)}
           </div>:null}
-          <div className={styles.months} role="group" aria-label="Consultar competência" style={{marginInlineStart:`${left/width*100}%`,marginInlineEnd:`${(width-right)/width*100}%`}}>
+          {!print?<div className={styles.months} role="group" aria-label="Consultar competência" style={{marginInlineStart:`${left/width*100}%`,marginInlineEnd:`${(width-right)/width*100}%`}}>
             {months.map(month=><button type="button" key={month.month} aria-label={'Valores de '+month.month}
               aria-current={month.month===referenceMonth?'date':undefined} aria-pressed={selected===month.month} onClick={()=>setSelected(month.month)}
               onFocus={()=>setSelected(month.month)}>{compact&&months.length<=12?monthsShort[Number(month.month.slice(5))-1]:month.month.slice(5)+'/'+month.month.slice(2,4)}</button>)}
-          </div>
+          </div>:null}
         </div>
       </div>
-      <div className={styles.tooltip} aria-live="polite">
+      {!print?<div className={styles.tooltip} aria-live="polite">
         {!visible.length?'Selecione uma série para visualizar.':active?<><strong>{active.month}</strong>{visible.map(key=><span key={key}>{series[key].label}: <b>{formatted(active[key])}</b></span>)}{active.note?<span>{active.note}</span>:null}</>:'Passe o cursor ou selecione uma competência para consultar os valores.'}
-      </div>
+      </div>:null}
     </>:<p className={styles.empty}>Sem resultado disponibilizado neste recorte.</p>}
   </figure>;
 }
@@ -143,6 +144,15 @@ export default function ApprovedFinancialCharts({months,selected}:{months:Financ
     <PeriodChart title="Mercado regulado × Mercado livre" description="Custos por competência. O ACL inclui os honorários." months={months} keys={['acr','acl']} hiddenPanel={selected==='savings'} compact={selected!==undefined}/>
     <PeriodChart title="Economia mensal e acumulada" description="Somente competências publicadas. Lacunas representam valores indisponíveis." months={months} keys={['savings','cumulative']} lines={['cumulative']} hiddenPanel={selected==='costs'} compact={selected!==undefined}/>
   </section>;
+}
+
+export function PrintedFinancialCharts({months}:{months:FinancialChartMonth[]}) {
+  const groups = Array.from({length:Math.ceil(months.length/12)},(_,i)=>months.slice(i*12,i*12+12));
+  return <>{groups.map((group,i)=><div key={group[0].month}>
+    {groups.length>1?<h3>Recorte {i+1} · {group[0].month} a {group[group.length-1].month}</h3>:null}
+    <PeriodChart title="Mercado regulado × Mercado livre" description="Custos publicados por competência. O custo ACL inclui os honorários de gestão." months={group} keys={['acr','acl']} print/>
+    <PeriodChart title="Economia mensal e acumulada" description="A linha mantém o acumulado do recorte. Lacunas indicam competências sem resultado publicado." months={group} keys={['savings','cumulative']} lines={['cumulative']} print/>
+  </div>)}</>;
 }
 
 export function FinancialTariffChart({months}:{months:ChartMonth[]}){

@@ -11,20 +11,26 @@ import PublishedCostComposition from './PublishedCostComposition';
 import {ArrowDownRight, ArrowUpRight, ChartNoAxesColumnIncreasing, ChevronDown, FileText, Landmark, SlidersHorizontal, Zap} from 'lucide-react';
 import {publishedAdditionalLabel,readFinancialReport,type Amounts,type Analytics,type Result} from './financialReport';
 import FinancialInvoiceReport from './FinancialInvoiceReport';
+import FinancialPublicationHistory from './FinancialPublicationHistory';
+import ExecutiveFinancialPrint from './ExecutiveFinancialPrint';
 type Filters={from:string;to:string;customerId:string;unitId:string;compare:boolean;compareFrom:string;compareTo:string;compareUnitId:string};
 const money=(v:string|null)=>financialDisplay(v);
 
-function Charts({data,prices,enabled=true}:{data:Analytics|null;prices?:ReactNode;enabled?:boolean}){
- const [active,setActive]=useState<'costs'|'savings'|'prices'>('costs');
- const months=data?.months.map(month=>({
+function chartMonths(data:Analytics|null){
+ return data?.months.map(month=>({
   month:month.month, acr:month.totals?.acr??null, acl:month.totals?.aclAfterFees??null,
   savings:month.totals?.savingsAfterFees??null, cumulative:month.totals?month.cumulative:null,
   widths:month.widths??{acr:null,acl:null,savings:null,cumulative:null},
  }))??[];
+}
+
+function Charts({data,prices,enabled=true,executivePrimary=false}:{data:Analytics|null;prices?:ReactNode;enabled?:boolean;executivePrimary?:boolean}){
+ const [active,setActive]=useState<'costs'|'savings'|'prices'>('costs');
+ const months=chartMonths(data);
  const analytical=enabled&&Boolean(data);
  const showTariffs=Boolean(prices)&&active==='prices';
  const customers=Array.from(new Map(data?.publications.map(item=>[item.customerId,{id:item.customerId,name:item.customerName}])).values());
- return <section className="premium-analysis" aria-label="Análise financeira" hidden={!analytical}>
+ return <section className="premium-analysis" data-executive-primary={executivePrimary||undefined} aria-label="Análise financeira" hidden={!analytical}>
   {data&&analytical?<div className="financial-charts premium-charts">
    <div className="premium-charts__main">
     <header className="premium-analysis__heading">
@@ -110,6 +116,16 @@ function Totals({value}:{value:Amounts|null}){
   </article>
  </div>;
 }
+function ExecutiveSummary({data}:{data:Analytics}){
+ const {publishedMonths,requestedMonths}=data.coverage;
+ return <dl className="premium-executive-summary">
+  <div><dt>Honorários de gestão</dt><dd>{money(data.totals?.totalFees??null)}</dd></div>
+  <div><dt>Competências publicadas</dt><dd>{publishedMonths} de {requestedMonths}</dd></div>
+  {data.publications.length?<div><dt>Clientes com publicação</dt><dd>{new Set(data.publications.map(item=>item.customerId)).size}</dd></div>:null}
+  {data.invoices.length?<div><dt>Unidades com fatura publicada</dt><dd>{new Set(data.invoices.map(item=>item.unitId)).size}</dd></div>:null}
+ </dl>;
+}
+
 const csvCell=(v:unknown)=>typeof v==='string'&&/^-?\d+\.\d{1,6}$/.test(v)?'"'+v.replace('.',',')+'"':'"'+String(v??'').replace(/^[\s]*[=+@-]/,"'$&").replace(/"/g,'""')+'"';
 export function financialAnalyticsCsv(result:Result,view:string){
  const a=result.primary,rows:unknown[][]=[['EnergyOS',view,result.updatedAt],['Período A',a.period.from,a.period.to,'Unidade',a.period.unitId??'Consolidado'],['Cobertura',a.coverage.publishedMonths,a.coverage.requestedMonths],['Aviso',a.disclosure]];
@@ -119,6 +135,11 @@ export function financialAnalyticsCsv(result:Result,view:string){
  if(result.comparison){rows.push(['Período B',result.comparison.period.from,result.comparison.period.to,result.comparison.period.unitId??'Consolidado'],['Comparação',result.comparisonResult?.warning],['Economia A',a.totals?.savingsAfterFees],['Economia B',result.comparison.totals?.savingsAfterFees],['Diferença A menos B',result.comparisonResult?.delta?.savingsAfterFees??'Não disponível']);}
  return '\uFEFF'+rows.map(row=>row.map(csvCell).join(';')).join('\r\n');
 }
+function FinancialReportBody({history,children}:{history:boolean;children:ReactNode}){
+ const content=<div className="financial-report">{children}</div>;
+ return history?<details className="premium-history-support"><summary>Totais, evolução e publicações do recorte</summary>{content}</details>:content;
+}
+
 export default function FinancialAnalyticsPanel({organizationId,organizationName,canPreview=false,canViewUnits=false,canViewDemandHistory=false,prices,metrics,eva}:{organizationId:string;organizationName:string;canPreview?:boolean;canViewUnits?:boolean;canViewDemandHistory?:boolean;prices?:ReactNode;metrics?:ReactNode;eva?:ReactNode}){
  const now=new Date(),from=now.getFullYear()+'-01',to=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0'),initial:Filters={from,to,customerId:'',unitId:'',compare:false,compareFrom:from,compareTo:to,compareUnitId:''};
  const filterFormId=useId();
@@ -175,20 +196,25 @@ export default function FinancialAnalyticsPanel({organizationId,organizationName
  const exportCsv=(result:Result|null=data, mode=view)=>{if(!result||result.organizationId!==organizationId||!result.primary.publicationCount)return;const url=URL.createObjectURL(new Blob([financialAnalyticsCsv(result,mode)],{type:'text/csv;charset=utf-8'})),link=document.createElement('a');link.href=url;link.download='EnergyOS-'+mode+'-'+result.primary.period.from+'-'+result.primary.period.to+'.csv';link.hidden=true;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
  const showReport=data?.organizationId===organizationId&&!loading;
  const executive=view==='executivo';
+ const history=view==='historico';
  const customerName=showReport&&data.primary.period.customerId?(customers.find(customer=>customer.id===data.primary.period.customerId)?.name??data.primary.publications[0]?.customerName):null;
- const showCharts=view==='dashboard'||view==='executivo';
+ const unitName=showReport&&data.primary.period.unitId?
+  units.find(unit=>unit.id===data.primary.period.unitId)?.name??'Unidade selecionada':'Consolidado das unidades';
+ const scope=showReport?financialPeriodLabel(data.primary.period)+' · '+(customerName??'Todos os clientes publicados')+' · '+unitName:'';
+ const showCharts=view==='dashboard'||executive;
+ const printExecutive=showCharts&&showReport&&data.primary.publicationCount>0;
  if(view==='fatura'&&loading)return <section className="financial-analytics" aria-label="Relatório de faturas">
   <p role="status">Consultando o recorte publicado…</p>
  </section>;
  if(view==='fatura')return <FinancialInvoiceReport organizationId={organizationId} organizationName={organizationName}
   initial={showReport?data.primary:null} customers={customers} units={units} eva={eva} canPreview={canPreview} canViewUnits={canViewUnits} canViewDemandHistory={canViewDemandHistory}
   onBack={()=>showView('dashboard')} onHistory={()=>showView('historico')} onExport={result=>exportCsv(result,'fatura')}/>;
- return <section className="financial-analytics" aria-label="Dashboard financeiro e relatórios">
+ return <section className="financial-analytics" data-history={history} data-executive={executive} aria-label="Dashboard financeiro e relatórios">
   <div className="premium-financial-heading">
-   <div className="premium-dashboard-title"><span><ChartNoAxesColumnIncreasing size={23} aria-hidden="true"/></span><div><h1 className="dashboard-financial-title">Visão geral</h1><p>Gestão de energia e desempenho financeiro</p></div></div>
+   <div className="premium-dashboard-title"><span><ChartNoAxesColumnIncreasing size={23} aria-hidden="true"/></span><div><h1 className="dashboard-financial-title">{executive?'Relatório executivo':history?'Histórico financeiro':'Visão geral'}</h1><p>{executive?'Desempenho financeiro e energético consolidado':history?'Publicações e rastreabilidade':'Gestão de energia e desempenho financeiro'}</p></div></div>
    <button className="premium-mobile-filters" type="button" aria-expanded={mobileFiltersOpen} aria-controls={filterFormId}
     onClick={()=>setMobileFiltersOpen(open=>!open)}><SlidersHorizontal size={15} aria-hidden="true"/> Filtros</button>
-   {showReport?<div className="premium-export">
+   {showReport?<div className="premium-export" role="group" aria-label={executive&&scope?'Exportação do recorte consultado · '+scope:undefined}>
     <Button variant="secondary" disabled={!data.primary.publicationCount} onClick={()=>window.print()}>Imprimir / salvar PDF</Button>
     <Button variant="secondary" disabled={!data.primary.publicationCount} onClick={()=>exportCsv()}>Exportar CSV para Excel</Button>
    </div>:null}
@@ -206,7 +232,7 @@ export default function FinancialAnalyticsPanel({organizationId,organizationName
     <label className="premium-filter-extra">Cliente <select disabled={loading} value={filters.customerId} onChange={e=>update({customerId:e.target.value,unitId:'',compareUnitId:''})}>
      <option value="">Todos os clientes publicados</option>{customers.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
     </select></label>
-    <label className="premium-filter-extra">Unidade A <select disabled={loading} value={filters.unitId} onChange={e=>update({unitId:e.target.value})}>
+    <label className="premium-filter-extra">{executive?'Unidade consumidora':'Unidade A'} <select disabled={loading} value={filters.unitId} onChange={e=>update({unitId:e.target.value})}>
      <option value="">Consolidado das unidades publicadas</option>{units.filter(u=>!filters.customerId||u.customerId===filters.customerId).map(u=><option key={u.id} value={u.id}>{u.name}</option>)}
     </select></label>
     <Button type="submit" disabled={!canSubmit}>{loading&&!changedSinceRequest?'Consultando…':'Consultar relatório'}</Button>
@@ -226,22 +252,20 @@ export default function FinancialAnalyticsPanel({organizationId,organizationName
     </select></label>
    </fieldset>:null}
   </form>
-  {executive?<header className="premium-executive-heading">
-   <div><h2>Relatório executivo</h2><p>{organizationName}{showReport?' · '+financialPeriodLabel(data.primary.period):''}</p>
-    {showReport?<small>{customerName??'Todos os clientes publicados'} · {data.primary.period.unitId?(units.find(unit=>unit.id===data.primary.period.unitId)?.name??'Unidade selecionada'):'Consolidado das unidades'} · Honorários: {money(data.primary.totals?.totalFees??null)}</small>:null}
-   </div>
-   <Button type="button" variant="secondary" onClick={()=>setView('dashboard')}>Voltar ao dashboard</Button>
-  </header>:null}
-  {loading?<p role="status">Conferindo publicações, rateios e referências…</p>:null}
+  {executive?<p className="premium-executive-scope"><strong>{organizationName}</strong>{scope?<span>{scope}</span>:null}</p>:null}
   {error?<Alert variant="error">{error}</Alert>:null}
-  <div className="financial-report">
+  {history&&showReport?<FinancialPublicationHistory report={data} canPreview={canPreview}/>:null}
+  <FinancialReportBody history={history}>
   {showReport?<>
-    {data.primary.coverage.missingMonths.length?<Alert>Sem publicação: {data.primary.coverage.missingMonths.join(', ')}. Totais representam apenas o conjunto publicado.</Alert>:null}
+   {data.primary.coverage.missingMonths.length?(executive?<p className="premium-executive-coverage">
+    Sem publicação em {data.primary.coverage.missingMonths.map(month=>month.slice(5)+'/'+month.slice(0,4)).join(', ')}. Os resultados consideram somente as competências publicadas.
+   </p>:<Alert>Sem publicação: {data.primary.coverage.missingMonths.join(', ')}. Totais representam apenas o conjunto publicado.</Alert>):null}
    {data.primary.publicationCount?<Totals value={data.primary.totals}/>:<Alert>Sem publicações no período consultado. Os indicadores ficam indisponíveis até que haja resultados publicados.</Alert>}
   </>:null}
-  <Charts data={showReport?data.primary:null} prices={prices} enabled={showCharts}/>
+  <Charts data={showReport?data.primary:null} prices={prices} enabled={showCharts} executivePrimary={executive}/>
+  {executive&&showReport?<ExecutiveSummary data={data.primary}/>:null}
   <div className="premium-dashboard-overview">
-   {metrics}{eva}
+   {executive?null:metrics}{history?null:eva}
    {showReport?<Publications items={data.primary.publications} canPreview={canPreview}/>:null}
   </div>
   {showReport?<>
@@ -257,20 +281,23 @@ export default function FinancialAnalyticsPanel({organizationId,organizationName
    </details>:null}
    <header className="premium-report-context">
     <h2 className="premium-report-print-title">EnergyOS · {view==='dashboard'?'Dashboard financeiro':view==='executivo'?'Relatório executivo':view==='fatura'?'Relatório da fatura':'Relatório histórico'}</h2>
-    <p>{organizationName} · {data.primary.period.from} a {data.primary.period.to} · {data.primary.period.unitId?units.find(u=>u.id===data.primary.period.unitId)?.name:'Consolidado'}</p>
+    {!executive?<p>{organizationName} · {data.primary.period.from} a {data.primary.period.to} · {data.primary.period.unitId?units.find(u=>u.id===data.primary.period.unitId)?.name:'Consolidado'}</p>:null}
     <details className="premium-report-context__details"><summary>Sobre o recorte</summary>
      <p>Consulta em {new Date(data.updatedAt).toLocaleString('pt-BR')}. Cobertura: {data.primary.coverage.publishedMonths} de {data.primary.coverage.requestedMonths} meses publicados.</p>
      <p>{data.primary.disclosure}</p>
-     <p>Honorários: <strong>{money(data.primary.totals?.totalFees??null)}</strong></p>
+     {!executive?<p>Honorários: <strong>{money(data.primary.totals?.totalFees??null)}</strong></p>:null}
     </details>
    </header>
  {data.comparison?<section><h3>Comparação A × B</h3><p>B: {data.comparison.period.from} a {data.comparison.period.to} · {data.comparison.period.unitId?units.find(u=>u.id===data.comparison!.period.unitId)?.name:'Consolidado'}</p><Totals value={data.comparison.totals}/><p>Honorários: {money(data.comparison.totals?.totalFees??null)} · Cobertura: {data.comparison.coverage.publishedMonths} de {data.comparison.coverage.requestedMonths} meses publicados.</p><p>{data.comparisonResult?.warning}</p>{!data.comparisonResult?.sameDuration?<Alert>Os períodos têm durações diferentes. Totais absolutos, sem normalização.</Alert>:null}{!data.comparisonResult?.sameUnits?<Alert>Os conjuntos de unidades são diferentes.</Alert>:null}{!data.comparisonResult?.completeCoverage?<Alert>Há períodos sem publicação em pelo menos um recorte.</Alert>:null}<p>Diferença de economia A − B: <strong>{money(data.comparisonResult?.delta?.savingsAfterFees??null)}</strong></p><Charts data={data.comparison}/></section>:null}
  {showCharts?<details className="premium-secondary-details"><summary>Indicadores e alertas</summary><ul>{data.primary.unavailable.map(v=><li key={v}>{v}</li>)}</ul><p>Alertas abaixo são ressalvas preservadas nas publicações. Não há inferência de desperdício ou eventos não registrados.</p></details>:null}
  {view==='dashboard'?<><BreakevenCards units={data.primary.breakeven} audience="backoffice"/><h3>Comparação entre unidades publicadas</h3>{data.primary.byUnit?<div className="published-financial__table"><table className="financial-unit-table"><thead><tr><th>Unidade</th><th>ACR</th><th>ACL com honorários</th><th>Economia</th></tr></thead><tbody>{data.primary.byUnit.map(u=><tr key={u.id}><td>{u.name}</td><td>{money(u.amounts?.acr??null)}</td><td>{money(u.amounts?.aclAfterFees??null)}</td><td>{money(u.amounts?.savingsAfterFees??null)}</td></tr>)}</tbody></table></div>:<Alert>Esta captura não possui rateio completo por unidade.</Alert>}</>:null}
 
- {view==='historico'?<><h3>Versões publicadas preservadas</h3><p>Versões anteriores permanecem auditáveis. Somente a última versão de cada cliente/mês entra nos totais.</p><div className="published-financial__table"><table className="financial-history-table"><thead><tr><th>Cliente / mês</th><th>Versão</th><th>Nos totais</th><th>ACR</th><th>ACL</th><th>Economia</th><th>Origem</th></tr></thead><tbody>{data.history.map(h=><tr key={h.id}><td><strong>{h.customerName}</strong><span className="financial-history__month">{h.month}</span></td><td>{h.version}<details><summary>Ressalvas desta versão</summary><p>{h.publicationNote}</p><ul>{h.reservations.map((r,i)=><li key={i}>{r}</li>)}</ul></details></td><td><span className={'financial-history__status'+(h.current?' financial-history__status--current':'')}>{h.current?'Vigente':'Anterior'}</span></td><td>{money(h.amounts?.acr??null)}</td><td>{money(h.amounts?.aclAfterFees??null)}</td><td>{money(h.amounts?.savingsAfterFees??null)}</td><td><time>{new Date(h.publishedAt).toLocaleString('pt-BR')}</time><details className="financial-publication__details"><summary>Conferir origem</summary><p>Grupo {h.id}<br/>Hash {h.payloadHash}</p></details></td></tr>)}</tbody></table></div><h3>Evolução mensal</h3><Charts data={data.primary}/></>:null}
+ {view==='historico'?<><h3>Evolução mensal</h3><Charts data={data.primary}/></>:null}
    <footer>Powered by Expert Energy</footer>
   </>:null}
-  </div>
+  </FinancialReportBody>
+  {printExecutive?<ExecutiveFinancialPrint result={data} organizationName={organizationName}
+   customerName={customerName??(data.primary.period.customerId?'Cliente selecionado':'Todos os clientes publicados')} unitName={unitName} months={chartMonths(data.primary)}/>:null}
+  {history&&eva?<div className="premium-dashboard-overview">{eva}</div>:null}
  </section>;
 }
