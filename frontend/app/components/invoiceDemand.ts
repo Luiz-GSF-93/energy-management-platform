@@ -20,9 +20,14 @@ export function registeredContractDemand(unit:Unit|null,post:Post){
  return positive(post==='single'?unit.contracted_demand:post==='peak'?unit.contracted_demand_peak:unit.contracted_demand_off_peak);
 }
 
+const publishedDemandKeys={single:'unit:contracted_demand',peak:'unit:contracted_demand_peak',offPeak:'unit:contracted_demand_off_peak'} as const;
+
 export function publishedContractDemand(measurements:Record<string,string|null>|undefined,post:Post){
- const key=post==='single'?'unit:contracted_demand':post==='peak'?'unit:contracted_demand_peak':'unit:contracted_demand_off_peak';
- return positive(measurements?.[key]);
+ return positive(measurements?.[publishedDemandKeys[post]]);
+}
+
+export function publishedDemandTolerance(measurements:Record<string,string|null>|undefined,post:Post){
+ return positive(measurements?.[publishedDemandKeys[post]+'_tolerance']);
 }
 
 export function demandTolerance(contracted:string|null){

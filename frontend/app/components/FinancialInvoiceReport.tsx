@@ -10,7 +10,7 @@ import PublishedCostComposition from './PublishedCostComposition';
 import {financialDisplay} from './PublishedFinancialDashboard';
 import {publishedAdditionalLabel,readFinancialReport,type Analytics,type Invoice,type Result} from './financialReport';
 import styles from './FinancialInvoiceReport.module.css';
-import {contractDemandInMonth,demandTolerance,publishedContractDemand,readInvoiceDemand,registeredContractDemand} from './invoiceDemand';
+import {contractDemandInMonth,demandTolerance,publishedContractDemand,publishedDemandTolerance,readInvoiceDemand,registeredContractDemand} from './invoiceDemand';
 
 type Selection={month:string;customerId:string;unitId:string};
 type Customer={id:string;name:string};
@@ -240,7 +240,8 @@ export default function FinancialInvoiceReport({organizationId,organizationName,
      <InvoiceTrend title="Demanda por competência" description="A linha pontilhada marca 105% da demanda contratada. Meses sem leitura publicada ficam sem marca." unit="kW" demand referenceMonth={currentMonth??''}
       months={historicalOptions.map(month=>{
        const row=historyByMonth.get(month),demandContracted=contractReference(month,row);
-       return {month,demandMeasured:measure(row,post.measurement),demandContracted,demandTolerance:demandTolerance(demandContracted),demandBilled:billed(row,post.key)};
+       const tolerance=publishedDemandTolerance(row?.measurements?.measurements,post.key)??demandTolerance(demandContracted);
+       return {month,demandMeasured:measure(row,post.measurement),demandContracted,demandTolerance:tolerance,demandBilled:billed(row,post.key)};
       })}/>
      {historyState==='loading'&&historyUnit?<p role="status">Consultando histórico de demanda…</p>:null}
      {historyState==='error'?<p role="status">Histórico indisponível ou com versão divergente. Consulte novamente para atualizar.</p>:null}

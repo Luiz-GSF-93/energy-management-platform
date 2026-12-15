@@ -22,8 +22,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
   AND v.customer_id=(p#>>'{projection,customerId}') AND v.payload_hash=p->>'sourceHash'
  CROSS JOIN LATERAL jsonb_array_elements(v.report->'units') u
  CROSS JOIN LATERAL (
-  SELECT jsonb_object_agg(field_key,field_value) AS values
-  FROM (
+  WITH fields AS (
    SELECT item->>'key' AS field_key,min(item->>'value') AS field_value
    FROM jsonb_array_elements(u->'fields') item
    WHERE item->>'key' IN ('demandSingle','demandPeak','demandOffPeak','consumptionTotal','consumptionPeak',
@@ -32,7 +31,14 @@ LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
     AND item->>'state'='FILLED'
    GROUP BY item->>'key'
    HAVING count(*)=1 AND min(item->>'value') ~ '^(0|[1-9][0-9]{0,11})(\.[0-9]{1,9})?$'
-  ) fields
+  )
+  SELECT jsonb_object_agg(field_key,field_value) AS values
+  FROM (
+   SELECT field_key,field_value FROM fields
+   UNION ALL
+   SELECT field_key||'_tolerance',(field_value::numeric*1.05)::text FROM fields
+   WHERE field_key IN ('unit:contracted_demand','unit:contracted_demand_peak','unit:contracted_demand_off_peak')
+  ) measurements
  ) m
  WHERE p->>'state'='PUBLISHED' AND m.values IS NOT NULL
   AND (p_unit IS NULL OR u->>'id'=p_unit)
@@ -45,7 +51,8 @@ GRANT EXECUTE ON FUNCTION public.read_backoffice_published_measurements(text,tex
  TO service_role;
 
 UPDATE public.backoffice_prepared_finance
- SET source_revision=NULL,lease=NULL,lease_until=NULL,next_attempt_at=now();
+ SET source_revision=NULL,lease=NULL,lease_until=NULL,next_attempt_at=now()
+ WHERE payload IS NOT NULL;
 
 NOTIFY pgrst,'reload schema';
 COMMIT;

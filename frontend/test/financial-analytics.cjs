@@ -165,7 +165,7 @@ function reportResponse(path,org='org'){
   const fixture=reportResponse(path);
   const primary=fixture.primary;
   for(const line of primary.invoices){
-   line.measurements.measurements={demandSingle:'187',consumptionTotal:'164600',consumptionPeak:'19130','unit:contracted_demand':'150',reactiveBilledPeakKwh:'8',reactiveBilledOffPeakKwh:'21'};
+   line.measurements.measurements={demandSingle:'187',consumptionTotal:'164600',consumptionPeak:'19130','unit:contracted_demand':'150','unit:contracted_demand_tolerance':'157.50',reactiveBilledPeakKwh:'8',reactiveBilledOffPeakKwh:'21'};
    line.measurements.billedDemand.ACL.single='210';
    line.scenarios[0]={scenario:'ACL',additional:'120',subtotal:'37742.79',entries:[{id:'network',group:'ADDITIONAL',label:'Encargo de rede ACL',amount:'120',revision:1,source:'Rubrica validada'}]};
   }
