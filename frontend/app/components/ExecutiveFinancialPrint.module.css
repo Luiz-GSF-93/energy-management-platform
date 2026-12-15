@@ -16,21 +16,21 @@
 }
 
 @media print {
-  :global(body:has([data-energyos-executive-print])) {
+  :global(body):has([data-energyos-executive-print]:where(.document)) {
     background:#fff!important;color:#0b1d30!important;color-scheme:light;
   }
-  :global(body:has([data-energyos-executive-print]) .backoffice),
-  :global(body:has([data-energyos-executive-print]) .backoffice-main),
-  :global(body:has([data-energyos-executive-print]) .backoffice-page),
-  :global(body:has([data-energyos-executive-print]) .financial-analytics) {
+  :global(body):has([data-energyos-executive-print]:where(.document)) :global(.backoffice),
+  :global(body):has([data-energyos-executive-print]:where(.document)) :global(.backoffice-main),
+  :global(body):has([data-energyos-executive-print]:where(.document)) :global(.backoffice-page),
+  :global(body):has([data-energyos-executive-print]:where(.document)) :global(.financial-analytics) {
     display:block!important;max-width:none!important;width:auto!important;min-height:0!important;
     margin:0!important;padding:0!important;overflow:visible!important;border:0!important;background:#fff!important;
   }
-  :global(body:has([data-energyos-executive-print]) .backoffice > :not(.backoffice-main)),
-  :global(body:has([data-energyos-executive-print]) .backoffice-main > :not(.backoffice-page)),
-  :global(body:has([data-energyos-executive-print]) .backoffice-page > :not(.financial-analytics)),
-  :global(body:has([data-energyos-executive-print]) .financial-analytics > :not([data-energyos-executive-print])),
-  :global(body:has([data-energyos-executive-print]) footer[aria-label="Versão do EnergyOS"]) {display:none!important}
+  :global(body):has([data-energyos-executive-print]:where(.document)) :global(.backoffice > :not(.backoffice-main)),
+  :global(body):has([data-energyos-executive-print]:where(.document)) :global(.backoffice-main > :not(.backoffice-page)),
+  :global(body):has([data-energyos-executive-print]:where(.document)) :global(.backoffice-page > :not(.financial-analytics)),
+  :global(body):has([data-energyos-executive-print]:where(.document)) :global(.financial-analytics > :not([data-energyos-executive-print])),
+  :global(body):has([data-energyos-executive-print]:where(.document)) :global(footer[aria-label="Versão do EnergyOS"]) {display:none!important}
 
   .document {
     display:block;page:energyos-report;
