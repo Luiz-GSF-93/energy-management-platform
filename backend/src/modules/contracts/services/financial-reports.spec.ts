@@ -18,6 +18,7 @@ function service(rows:any[],options:{ignoreFilters?:boolean;licenseDenied?:boole
   for(const method of ['eq','is','gte','lte'])chain[method]=(key:string,value:any)=>{conditions.push([method,key,value]);filters.push([table,method,key,value]);return chain;};
   const result=()=>({data:table==='customers'?[{id:customer}]:rows.filter(row=>options.ignoreFilters||conditions.every(([m,k,v])=>m==='gte'?row[k]>=v:m==='lte'?row[k]<=v:row[k]===v)),error:null});
   chain.maybeSingle=async()=>({data:conditions.some(([,k,v])=>k==='id'&&v!==customer)?null:{id:customer},error:null});
+  chain.range=async(start:number,end:number)=>{const page=result();return {...page,data:page.data.slice(start,end+1)};};
   chain.then=(resolve:any)=>Promise.resolve(result()).then(resolve);return chain;
  }})};
  const licenses={requireEntitlement:jest.fn(async()=>{if(options.licenseDenied)throw new Error('License denied');})};

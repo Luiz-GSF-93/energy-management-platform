@@ -1,3 +1,6 @@
+import {BackofficePreparedFinanceService} from '../../portal-prepared/backoffice-prepared-finance.service';
+import {backofficeFinanceComposition} from './backoffice-finance-composition';
+import {financialDetail} from '../../portal-insights/portal-financial-detail';
 import {economicReference,publishedBreakeven} from './published-breakeven';
 import {PortalPreparedService} from '../../portal-prepared/portal-prepared.service';
 import {preparedQuery} from '../../portal-prepared/portal-prepared.model';
@@ -32,7 +35,20 @@ const portalFinancialDisclosure='Somente a última versão publicada de cada mê
 const portalFinancialSelectionDisclosure=' Recorte das unidades selecionadas; somas incluem apenas parcelas publicadas. Confira a cobertura por mês.';
 @Injectable()
 export class FinancialSettlementsService {
- constructor(private db:SupabaseService,private licenses:LicensesService,@Optional() private prepared?:PortalPreparedService){prepared?.register('financial',(t,q)=>this.portalFinancialLive(q as any,t));}
+ constructor(private db:SupabaseService,private licenses:LicensesService,@Optional() private prepared?:PortalPreparedService,
+  @Optional() private backofficePrepared?:BackofficePreparedFinanceService) {
+  prepared?.register('financial',(t,q)=>this.portalFinancialLive(q as any,t));
+  backofficePrepared?.register(async(t,year,filters)=>{
+   if(filters)return this.liveReports(filters,t);
+   const from=year+'-01';
+   const throughDecember=await this.liveReports({from,to:year+'-12'},t);
+   const period=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'}).formatToParts(new Date());
+   const month=period.find(part=>part.type==='month')?.value;
+   const currentYear=Number(period.find(part=>part.type==='year')?.value);
+   if(year!==currentYear||!month||month==='12')return throughDecember;
+   return {...throughDecember,yearToDate:await this.liveReports({from,to:year+'-'+month},t)};
+  });
+ }
  private client(){return this.db.getClient();}
  private fail(error:any){
   if(!error)return;
@@ -104,16 +120,47 @@ export class FinancialSettlementsService {
   if(error||!Array.isArray(data))return [];
   return data;
  }
- private async publishedRead(d:PublishedFinancialQueryDto,t:TenantContext,portal=false,includeEva=true,unitIds:string[]|null=null,includeTariffBasis=false){
+ private async portalLegacyIndex(d:PublishedFinancialQueryDto,t:TenantContext){
+  let query=this.client().from('monthly_energy_settlements').select('financial_group_id,customer_id,month,version_number,status,validation_status,financial_hash')
+   .eq('organization_id',t.organizationId).eq('financial_format','financial-settlement-1.0')
+   .eq('status','PUBLISHED').eq('validation_status','VALIDATED').gte('month',d.from+'-01').lte('month',d.to+'-01');
+  if(d.customerId)query=query.eq('customer_id',d.customerId);
+  const result=this.prepared?.enabled()
+   ?await this.client().rpc('portal_prepared_legacy_index',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_from:d.from,p_to:d.to})
+   :await query.order('month',{ascending:false}).order('version_number',{ascending:false}).limit(1000);
+  this.fail(result.error);
+  if(!Array.isArray(result.data)||result.data.length>=1000)throw new BadRequestException('Consulta extensa. Reduza o período ou selecione um cliente; nenhum total parcial foi emitido.');
+  return result.data;
+ }
+ private async legacyIndex(d:PublishedFinancialQueryDto,t:TenantContext,paginate=true){
+  const records:any[]=[];
+  const pageSize=500;
+  for(let offset=0;offset<20000;offset+=pageSize){
+   let query=this.client().from('monthly_energy_settlements').select('financial_group_id,customer_id,month,version_number,status,validation_status,financial_hash')
+    .eq('organization_id',t.organizationId).eq('financial_format','financial-settlement-1.0')
+    .eq('status','PUBLISHED').eq('validation_status','VALIDATED').gte('month',d.from+'-01').lte('month',d.to+'-01');
+   if(d.customerId)query=query.eq('customer_id',d.customerId);
+   if(!paginate){
+    const result=await query.order('month',{ascending:false}).order('version_number',{ascending:false}).limit(1000);
+    this.fail(result.error);
+    if(!Array.isArray(result.data)||result.data.length>=1000)throw new BadRequestException('Consulta extensa. Reduza o período ou selecione um cliente; nenhum total parcial foi emitido.');
+    return result.data;
+   }
+   const result=await query.order('id').range(offset,offset+pageSize-1);
+   this.fail(result.error);
+   if(!Array.isArray(result.data))throw new InternalServerErrorException('Histórico publicado indisponível.');
+   records.push(...result.data);
+   if(result.data.length<pageSize)return records;
+  }
+  throw new BadRequestException('Consulta extensa. Reduza o período ou selecione um cliente; nenhum total parcial foi emitido.');
+ }
+ private async publishedRead(d:PublishedFinancialQueryDto,t:TenantContext,portal=false,includeEva=true,unitIds:string[]|null=null,includeTariffBasis=false,loadPublication?:(id:string)=>ReturnType<FinancialSettlementsService['load']>){
   const ordinal=(m:string)=>Number(m.slice(0,4))*12+Number(m.slice(5,7));
   if(d.from>d.to||ordinal(d.to)-ordinal(d.from)>=12)throw new BadRequestException('Selecione um período de até 12 meses, em ordem crescente.');
   if(d.customerId)await this.customer(d.customerId,t);
-  let query=this.client().from('monthly_energy_settlements').select('financial_group_id,customer_id,month,version_number,status,validation_status,financial_hash').eq('organization_id',t.organizationId).eq('financial_format','financial-settlement-1.0').eq('status','PUBLISHED').eq('validation_status','VALIDATED').gte('month',d.from+'-01').lte('month',d.to+'-01');
-  if(d.customerId)query=query.eq('customer_id',d.customerId);
-  const result=portal&&this.prepared?.enabled()?await this.client().rpc('portal_prepared_legacy_index',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_from:d.from,p_to:d.to}):await query.order('month',{ascending:false}).order('version_number',{ascending:false}).limit(1000);this.fail(result.error);
-  if(!Array.isArray(result.data)||result.data.length>=1000)throw new BadRequestException('Consulta extensa. Reduza o período ou selecione um cliente; nenhum total parcial foi emitido.');
+  const rows=portal?await this.portalLegacyIndex(d,t):await this.legacyIndex(d,t,Boolean(loadPublication));
   const latest=new Map<string,any>();
-  for(const row of result.data){
+  for(const row of rows){
    const month=String(row.month).slice(0,7),key=row.customer_id+'|'+month;
    if(row.status!=='PUBLISHED'||row.validation_status!=='VALIDATED'||!row.financial_group_id||!Number.isInteger(row.version_number)||row.version_number<1||month<d.from||month>d.to||(d.customerId&&row.customer_id!==d.customerId))throw new InternalServerErrorException('Publicação fora do escopo solicitado.');
    const prior=latest.get(key);
@@ -122,7 +169,7 @@ export class FinancialSettlementsService {
   }
   const publications=[];
   for(const row of latest.values()){
-   const loaded=await this.load(row.financial_group_id,t);
+   const loaded=await (loadPublication?loadPublication(row.financial_group_id):this.load(row.financial_group_id,t));
    if(loaded.first.status!=='PUBLISHED'||loaded.rows.some((r:any)=>r.validation_status!=='VALIDATED'||!r.approved_at||!r.published_at||!r.published_by)||loaded.first.customer_id!==row.customer_id||loaded.first.version_number!==row.version_number||loaded.first.financial_hash!==row.financial_hash||String(loaded.first.month)!==String(row.month))throw new InternalServerErrorException('A publicação mudou durante a consulta. Atualize o painel.');
    publications.push({meta:this.summary(loaded.first),financial:loaded.payload.financial,preparations:loaded.payload.preparations,customerName:loaded.payload.sources.tables?.customers?.find((c:any)=>c.id===row.customer_id)?.company_name??row.customer_id,reservations:loaded.payload.reservations});
   }
@@ -143,25 +190,23 @@ export class FinancialSettlementsService {
   ]);
   return {...summary,charts:publicFinancialCharts(summary),breakeven:publishedBreakeven(selected,components,undefined,publications,tariffRows),...(preparedUnitFacts?{preparedUnitFacts}:{})};
  }
- private async legacyReports(input:FinancialAnalyticsQueryDto,t:TenantContext){
+ private async legacyReports(input:FinancialAnalyticsQueryDto,t:TenantContext,loadPublication:(id:string)=>ReturnType<FinancialSettlementsService['load']>){
+  if(!['admin_org','gestor','operacional'].includes(t.role)&&t.accessMode!=='platform_operation')throw new ForbiddenException('O painel financeiro exige acesso de Backoffice.');
   await this.allowed(t,P.DOCUMENTS_REPORTS_VIEW);
   const d=await validateWriteDto(FinancialAnalyticsQueryDto,input);
   if(Boolean(d.compareFrom)!==Boolean(d.compareTo)||(d.compareUnitId&&!d.compareFrom))throw new BadRequestException('Informe início e fim do período comparativo.');
   for(const id of new Set([d.unitId,d.compareUnitId].filter(Boolean))){const unit=await this.unit(id!,t);if(d.customerId&&unit.customer_id!==d.customerId)throw new BadRequestException('A unidade pertence a outro cliente. Confira o filtro.');}
   const capturedPrimary=new Map<string,{id:string;version:number;hash:string}>();
   const read=async(from:string,to:string,unitId?:string,primaryRead=false)=>{
-   const q={from,to,...(d.customerId?{customerId:d.customerId}:{})},summary=this.evaEnabled()?await this.publishedRead(q,t,false,false):await this.published(q,t);
+   const q={from,to,...(d.customerId?{customerId:d.customerId}:{})},summary=this.evaEnabled()?await this.publishedRead(q,t,false,false,null,false,loadPublication):await this.published(q,t);
    for(const row of summary.rows){const key=row.customerId+'|'+row.month,old=capturedPrimary.get(key);if(!primaryRead&&old&&(old.id!==row.id||old.version!==row.version||old.hash!==row.payloadHash))throw new ConflictException('As versões mudaram entre os recortes. Consulte novamente.');if(primaryRead)capturedPrimary.set(key,{id:row.id,version:row.version,hash:row.payloadHash});}
-   if(summary.rows.length>200)throw new BadRequestException('Relatório extenso. Reduza o período ou selecione um cliente.');
-   const pubs=[];for(const row of summary.rows){const loaded=await this.load(row.id,t);if(loaded.first.status!=='PUBLISHED'||loaded.first.financial_hash!==row.payloadHash||loaded.first.customer_id!==row.customerId||loaded.first.version_number!==row.version)throw new ConflictException('A publicação mudou. Atualize o relatório.');pubs.push({meta:this.summary(loaded.first),financial:loaded.payload.financial,preparations:loaded.payload.preparations,customerName:row.customerName,reservations:loaded.payload.reservations});}
+   const pubs=[];for(const row of summary.rows){const loaded=await loadPublication(row.id);if(loaded.first.status!=='PUBLISHED'||loaded.first.financial_hash!==row.payloadHash||loaded.first.customer_id!==row.customerId||loaded.first.version_number!==row.version)throw new ConflictException('A publicação mudou. Atualize o relatório.');pubs.push({meta:this.summary(loaded.first),financial:loaded.payload.financial,preparations:loaded.payload.preparations,customerName:row.customerName,reservations:loaded.payload.reservations});}
    return {...financialAnalytics(t.organizationId,q,pubs,unitId),breakeven:publishedBreakeven(pubs,[],unitId)};
   };
   const primary=await read(d.from,d.to,d.unitId,true),comparison=d.compareFrom&&d.compareTo?await read(d.compareFrom,d.compareTo,d.compareUnitId):null;
-  let h=this.client().from('monthly_energy_settlements').select('financial_group_id,customer_id,month,version_number,status,validation_status,financial_hash').eq('organization_id',t.organizationId).eq('financial_format','financial-settlement-1.0').eq('status','PUBLISHED').eq('validation_status','VALIDATED').gte('month',d.from+'-01').lte('month',d.to+'-01');if(d.customerId)h=h.eq('customer_id',d.customerId);
-  const historyResult=await h.order('month',{ascending:false}).order('version_number',{ascending:false}).limit(500);this.fail(historyResult.error);
-  if(!Array.isArray(historyResult.data)||historyResult.data.length>=500)throw new BadRequestException('Histórico extenso. Nenhum relatório parcial foi emitido.');
-  const history=[];for(const id of new Set(historyResult.data.map((r:any)=>r.financial_group_id))){
-   const loaded=await this.load(id as string,t),month=String(loaded.first.month).slice(0,7);
+  const historyRows=await this.legacyIndex(d,t);
+  const history=[];for(const id of new Set(historyRows.map((r:any)=>r.financial_group_id))){
+   const loaded=await loadPublication(id as string),month=String(loaded.first.month).slice(0,7);
    if(loaded.first.status!=='PUBLISHED'||loaded.rows.some((r:any)=>r.validation_status!=='VALIDATED'||!r.approved_at||!r.published_at)||month<d.from||month>d.to||(d.customerId&&loaded.first.customer_id!==d.customerId))throw new InternalServerErrorException('Histórico publicado fora do escopo.');
    const captured=capturedPrimary.get(loaded.first.customer_id+'|'+month);if(!captured||loaded.first.version_number>captured.version||(loaded.first.version_number===captured.version&&(loaded.first.financial_group_id!==captured.id||loaded.first.financial_hash!==captured.hash)))throw new ConflictException('Histórico mudou durante a consulta. Atualize o relatório.');
    if(d.unitId&&!loaded.payload.financial.units.some((u:any)=>u.id===d.unitId))continue;
@@ -172,11 +217,36 @@ export class FinancialSettlementsService {
   return {organizationId:t.organizationId,primary,comparison,comparisonResult:comparison?compareFinancialAnalytics(primary,comparison):null,history,mode:'PUBLISHED_REPORTS',updatedAt:new Date().toISOString()};
  }
  async reports(input:FinancialAnalyticsQueryDto,t:TenantContext){
-  const base=await this.legacyReports(input,t);if(!this.evaEnabled())return base;
+  if(!['admin_org','gestor','operacional'].includes(t.role)&&t.accessMode!=='platform_operation')throw new ForbiddenException('O painel financeiro exige acesso de Backoffice.');
+  if(this.backofficePrepared?.enabled()&&this.evaEnabled()){
+   const d=await validateWriteDto(FinancialAnalyticsQueryDto,input);
+   const year=Number(d.from.slice(0,4));
+   const consolidated=d.from===year+'-01'&&d.to.startsWith(year+'-')&&!d.customerId&&!d.unitId&&!d.compareFrom&&!d.compareTo&&!d.compareUnitId;
+   await this.allowed(t,P.DOCUMENTS_REPORTS_VIEW);
+   const prepared=await this.backofficePrepared.read(t,year,d,consolidated);
+   if(prepared)return prepared as Awaited<ReturnType<FinancialSettlementsService['liveReports']>>;
+  }
+  return this.liveReports(input,t);
+ }
+ private async liveReports(input:FinancialAnalyticsQueryDto,t:TenantContext){
+  const loaded=new Map<string,ReturnType<FinancialSettlementsService['load']>>();
+  const loadPublication=(id:string)=>{
+   const current=loaded.get(id);
+   if(current)return current;
+   const pending=this.load(id,t);
+   loaded.set(id,pending);
+   return pending;
+  };
+  const base=await this.legacyReports(input,t,loadPublication);
+  if(!this.evaEnabled()){
+   base.primary.composition=backofficeFinanceComposition(base.primary.composition);
+   if(base.comparison)base.comparison.composition=backofficeFinanceComposition(base.comparison.composition);
+   return base;
+  }
   const d=await validateWriteDto(FinancialAnalyticsQueryDto,input);
   const build=async(original:any,from:string,to:string,unitId?:string)=>{
    const period={from,to,...(d.customerId?{customerId:d.customerId}:{})},eva=await this.evaPublications(period,t),legacy=[];
-   for(const row of original.publications){const p=await this.load(row.id,t);if(p.first.financial_hash!==row.payloadHash||p.first.status!=='PUBLISHED')throw new ConflictException('A publicação mudou durante a consulta.');legacy.push({meta:this.summary(p.first),financial:p.payload.financial,preparations:p.payload.preparations,customerName:row.customerName,reservations:p.payload.reservations});}
+   for(const row of original.publications){const p=await loadPublication(row.id);if(p.first.financial_hash!==row.payloadHash||p.first.status!=='PUBLISHED')throw new ConflictException('A publicação mudou durante a consulta.');legacy.push({meta:this.summary(p.first),financial:p.payload.financial,preparations:p.payload.preparations,customerName:row.customerName,reservations:p.payload.reservations});}
    const selected=latestPublications([...legacy,...eva]);
    const data=financialAnalytics(t.organizationId,period,selected,unitId);
    let breakeven;
@@ -185,7 +255,11 @@ export class FinancialSettlementsService {
     const customers=[...new Set(data.publications.map((p:any)=>p.customerId))];
     for(let start=0;start<customers.length;start+=4){const batches=await Promise.all(customers.slice(start,start+4).map(async customer=>{const raw=await this.client().rpc('read_portal_financial_components_v2',{p_org:t.organizationId,p_actor:t.userId,p_role:t.roleId,p_platform:t.accessMode==='platform_operation',p_portal:false,p_from:from,p_to:to,p_customer:customer});this.fail(raw.error);if(!Array.isArray(raw.data)||raw.data.some((r:any)=>r.customerId!==customer))throw new InternalServerErrorException('Componentes publicados indisponíveis.');return raw.data;}));componentRows.push(...batches.flat());}
     const scoped=componentRows.filter((r:any)=>(!unitId||r.unitId===unitId)&&data.publications.some((p:any)=>p.id===r.publicationId&&p.payloadHash===(r.sourceHash??r.legacyHash)&&p.month===r.month&&p.units.some((u:any)=>u.id===r.unitId)));
-    const rows=scoped.map((r:any)=>clientPublishedInsight(normalizePublishedDetail(r,t.organizationId),true)),composition=consolidatePublishedComposition(rows);
+    const rows=scoped.map((r:any)=>{
+     const normalized=normalizePublishedDetail(r,t.organizationId);
+     return financialDetail(normalized,clientPublishedInsight(normalized),true);
+    });
+    const composition=consolidatePublishedComposition(rows);
     const expected=data.unitRows.length;
     if(new Set(scoped.map((r:any)=>r.unitId+'|'+r.month)).size!==scoped.length)throw new ConflictException('Componentes de unidade duplicados.');
     if(composition&&scoped.length===expected&&data.totals&&composition.reduce((n,p)=>n+cents(p.amount,true),0n)===cents(data.totals.aclAfterFees))data.composition=composition;
@@ -193,7 +267,7 @@ export class FinancialSettlementsService {
    }else{
     breakeven=publishedBreakeven(selected,await this.breakevenComponents(period,t,selected),unitId,legacy);
    }
-   return {data:{...data,breakeven},eva,period};
+   return {data:{...data,composition:backofficeFinanceComposition(data.composition),breakeven},eva,period};
   };
   const primary=await build(base.primary,d.from,d.to,d.unitId),comparison=base.comparison&&d.compareFrom&&d.compareTo?await build(base.comparison,d.compareFrom,d.compareTo,d.compareUnitId):null;
   const selected=new Set(primary.data.publications.map((p:any)=>p.id));
