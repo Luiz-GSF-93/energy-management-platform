@@ -141,7 +141,7 @@ function FinancialReportBody({history,children}:{history:boolean;children:ReactN
 }
 
 export default function FinancialAnalyticsPanel({organizationId,organizationName,canPreview=false,canViewUnits=false,canViewDemandHistory=false,prices,metrics,eva}:{organizationId:string;organizationName:string;canPreview?:boolean;canViewUnits?:boolean;canViewDemandHistory?:boolean;prices?:ReactNode;metrics?:ReactNode;eva?:ReactNode}){
- const now=new Date(),from=now.getFullYear()+'-01',to=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0'),initial:Filters={from,to,customerId:'',unitId:'',compare:false,compareFrom:from,compareTo:to,compareUnitId:''};
+ const now=new Date(),from=now.getFullYear()+'-01',to=now.getFullYear()+'-12',initial:Filters={from,to,customerId:'',unitId:'',compare:false,compareFrom:from,compareTo:to,compareUnitId:''};
  const filterFormId=useId();
  const [mobileFiltersOpen,setMobileFiltersOpen]=useState(false);
  const [periodOpen,setPeriodOpen]=useState(false);
