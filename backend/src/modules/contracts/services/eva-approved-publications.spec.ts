@@ -6,7 +6,7 @@ const id='00000000-0000-4000-8000-000000000001',customer='00000000-0000-4000-800
 const period={from:'2026-08',to:'2026-09'};
 function row(){const unit={id:'unit',name:'Unit',acr:'1000.00',aclBeforeFees:'700.00',fixedFee:'50.00',variableFee:'30.00',totalFees:'80.00',aclAfterFees:'780.00',savingsAfterFees:'220.00'};return {id,closingId:id,state:'PUBLISHED',sourceHash:'a'.repeat(64),publishedAt:'2026-10-19T19:00:00Z',projection:{formatVersion:'eva-approved-publication-1.0',organizationId:org,customerId:customer,customerName:'Customer',month:'2026-09',version:4,estimated:true,sourceHash:'a'.repeat(64),financial:{...unit,status:'AVAILABLE',savingsBeforeFees:'300.00',units:[unit]}}};}
 function service(data:any[]= [row()]){let deny=false;const calls:any[]=[];const member={organization_id:org,user_id:'client',role_id:'client-role',status:'active',affiliation_type:'external',exclusive_customer_id:customer,roles:{id:'client-role',name:'consulta',scope:'organization',organization_id:org,permissions:[P.DOCUMENTS_REPORTS_VIEW]}};
- const db={getClient:()=>({rpc:async(name:string,args:any)=>{calls.push({name,args});return deny?{error:{code:'42501'}}:{data:name==='read_backoffice_published_measurements'?data.map(r=>({publicationId:r.id,month:r.projection.month,unitId:r.projection.financial.units[0].id,sourceHash:r.sourceHash,measurements:{demandSingle:'0',demandOffPeak:'136.08',consumptionPeak:'25',consumptionOffPeak:'110',reactiveBilledPeakKwh:'14.2',reactiveBilledOffPeakKwh:'0'}})):name==='read_eva_published_components'?data.map(r=>({publicationId:r.id,customerId:r.projection.customerId,month:r.projection.month,unitId:'unit',sourceHash:r.sourceHash,financial:{acr:'1000.00',aclAfterFees:'780.00'},supplier:'300.00',fields:[{key:'consumptionTotal',value:'1000'}]})):data};},from:(table:string)=>{const q:any={};for(const method of ['select','eq','is','gte','lte','order','limit','range'])q[method]=()=>q;q.maybeSingle=async()=>({data:table==='organization_members'?member:{id:customer,organization_id:org,status:'ACTIVE'}});q.then=(fn:any)=>Promise.resolve({data:[],error:null}).then(fn);return q;}})};
+ const db={getClient:()=>({rpc:async(name:string,args:any)=>{calls.push({name,args});return deny?{error:{code:'42501'}}:{data:name==='read_backoffice_published_measurements'?data.map(r=>({publicationId:r.id,month:r.projection.month,unitId:r.projection.financial.units[0].id,sourceHash:r.sourceHash,measurements:{demandSingle:'0',demandOffPeak:'136.08',consumptionPeak:'25',consumptionOffPeak:'110',reactiveBilledPeakKwh:'14.2',reactiveBilledOffPeakKwh:'0'}})):name==='read_eva_published_components'?data.map(r=>({publicationId:r.id,customerId:r.projection.customerId,month:r.projection.month,unitId:'unit',sourceHash:r.sourceHash,financial:{acr:'1000.00',aclAfterFees:'780.00'},supplier:'300.00',fields:[{key:'consumptionTotal',value:'1000'}]})):data};},from:(table:string)=>{const q:any={};for(const method of ['select','eq','is','gte','lte','order','limit','range'])q[method]=()=>q;q.maybeSingle=async()=>({data:table==='organization_members'?member:table==='consumer_units'?{id:'unit',organization_id:org,customer_id:customer}:{id:customer,organization_id:org,status:'ACTIVE'}});q.then=(fn:any)=>Promise.resolve({data:[],error:null}).then(fn);return q;}})};
  return {service:new FinancialSettlementsService(db as any,{requireEntitlement:jest.fn()} as any),calls,member,deny:()=>{deny=true;}};
 }
 const t:any={organizationId:org,userId:'actor',roleId:'role',role:'admin_org',permissions:[P.ORGANIZATION_CONTRACTS_VIEW,P.DOCUMENTS_REPORTS_VIEW]};
@@ -29,11 +29,14 @@ describe('Approved EVA publication projection',()=>{
   other.closingId=other.id;
   other.projection.month='2026-08';
   other.projection.financial.units[0].id='another-unit';
-  const x=service([row(),other]);
-  const result=await x.service.reports({...period,customerId:customer,unitId:'unit'},t);
+  const unitId='00000000-0000-4000-8000-000000000004';
+  const current=row();
+  current.projection.financial.units[0].id=unitId;
+  const x=service([current,other]);
+  const result=await x.service.reports({...period,customerId:customer,unitId},t);
   expect(result.primary.invoices).toHaveLength(1);
   expect(result.primary.invoices[0].measurements).toMatchObject({measurements:{demandSingle:'0',demandOffPeak:'136.08',consumptionPeak:'25',consumptionOffPeak:'110',reactiveBilledPeakKwh:'14.2',reactiveBilledOffPeakKwh:'0'},billedDemand:null});
-  expect(x.calls.find(c=>c.name==='read_backoffice_published_measurements')?.args).toMatchObject({p_org:org,p_customer:customer,p_unit:'unit'});
+  expect(x.calls.find(c=>c.name==='read_backoffice_published_measurements')?.args).toMatchObject({p_org:org,p_customer:customer,p_unit:unitId});
   const consolidated=await x.service.reports({...period,customerId:customer},t);
   expect(consolidated.primary.invoices.map(r=>r.measurements?.measurements.consumptionOffPeak)).toEqual(['110','110']);
  });
