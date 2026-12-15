@@ -38,7 +38,8 @@ export class FinancialSettlementsService {
  constructor(private db:SupabaseService,private licenses:LicensesService,@Optional() private prepared?:PortalPreparedService,
   @Optional() private backofficePrepared?:BackofficePreparedFinanceService) {
   prepared?.register('financial',(t,q)=>this.portalFinancialLive(q as any,t));
-  backofficePrepared?.register(async(t,year)=>{
+  backofficePrepared?.register(async(t,year,filters)=>{
+   if(filters)return this.liveReports(filters,t);
    const from=year+'-01';
    const throughDecember=await this.liveReports({from,to:year+'-12'},t);
    const period=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit'}).formatToParts(new Date());
@@ -218,11 +219,10 @@ export class FinancialSettlementsService {
   if(this.backofficePrepared?.enabled()&&this.evaEnabled()){
    const d=await validateWriteDto(FinancialAnalyticsQueryDto,input);
    const year=Number(d.from.slice(0,4));
-   if(d.from===year+'-01'&&d.to.startsWith(year+'-')&&!d.customerId&&!d.unitId&&!d.compareFrom&&!d.compareTo&&!d.compareUnitId){
-    await this.allowed(t,P.DOCUMENTS_REPORTS_VIEW);
-    const prepared=await this.backofficePrepared.read(t,year,d.to);
-    if(prepared)return prepared as Awaited<ReturnType<FinancialSettlementsService['liveReports']>>;
-   }
+   const consolidated=d.from===year+'-01'&&d.to.startsWith(year+'-')&&!d.customerId&&!d.unitId&&!d.compareFrom&&!d.compareTo&&!d.compareUnitId;
+   await this.allowed(t,P.DOCUMENTS_REPORTS_VIEW);
+   const prepared=await this.backofficePrepared.read(t,year,d,consolidated);
+   if(prepared)return prepared as Awaited<ReturnType<FinancialSettlementsService['liveReports']>>;
   }
   return this.liveReports(input,t);
  }

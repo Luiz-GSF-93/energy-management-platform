@@ -28,6 +28,9 @@ await db.exec(`
 const migration = process.argv[2] ? './20261530_backoffice_prepared_finance.sql' :
   '../../src/database/migrations/20261530_backoffice_prepared_finance.sql';
 await db.exec(await readFile(new URL(migration,import.meta.url),'utf8'));
+const filteredMigration = process.argv[2] ? './20261531_backoffice_finance_year_to_date.sql' :
+  '../../src/database/migrations/20261531_backoffice_finance_year_to_date.sql';
+await db.exec(await readFile(new URL(filteredMigration,import.meta.url),'utf8'));
 
 const call = async (sql, args = []) => (await db.query('select '+sql+' as result', args)).rows[0].result;
 const view = (org, actor, role, year, platform = false) =>
@@ -64,6 +67,17 @@ assert.equal(await finish(stale,annual),false);
 const current = await claim();
 assert.equal(current.organizationId,'alpha');
 assert.equal(await finish(current,annual),true);
+const query = {from:first.year+'-02',to:first.year+'-03',customerId:'customer1'};
+const filtered = (actor,role) =>
+  call('public.backoffice_finance_filtered($1,$2,$3,false,$4,$5)', ['alpha',actor,role,first.year,JSON.stringify(query)]);
+assert.equal(await filtered('alice','alpharole'),null);
+const recut = await claim();
+assert.deepEqual(recut.query,query);
+const filteredReport = {...annual,primary:{period:{from:query.from,to:query.to},unitRows:[]}};
+assert.equal(await finish(recut,filteredReport),true);
+assert.deepEqual(await filtered('alice','alpharole'),filteredReport);
+assert.equal(await filtered('bob','betarole'),null);
+assert.deepEqual(await view('alpha','alice','alpharole',first.year),annual);
 await db.exec("update licenses set free_market_management=false where organization_id='alpha'");
 await assert.rejects(()=>view('alpha','alice','alpharole',first.year),/license unavailable/);
 await db.close();
