@@ -1,3 +1,4 @@
+import {cpflAdjustmentContinuation} from './cpfl-adjustment-continuation';
 import {cpflReactiveDemand} from './cpfl-reactive-demand';
 import {cpflCreditMagnitudes} from './cpfl-credit-magnitudes';
 import {cpflCreditSubtotal} from './cpfl-credit-subtotal';
@@ -63,9 +64,13 @@ export function globalModelLayout(raw:any){
  const green=layout.fields.some(f=>f.name==='classification'&&/\bVERDE\b/.test(String(f.value.text).toUpperCase())&&globalFieldEvidence(raw,f.value).filled);
  const reactive=eligible?cpflReactiveDemand(operations,references[0]!,field=>!!field&&globalFieldEvidence(raw,field).filled):operations;
  const documented=eligible&&green?cpflAmountOnlyBilling(reactive,references[0]!,field=>{const e=globalFieldEvidence(raw,field);return e.filled&&e.confidence!==null&&e.confidence>0.85;}):{operations:reactive,proofs:[]};
- const subtotal=eligible?cpflCreditSubtotal(documented.operations,(row,amountOnly)=>{const amount=globalFieldEvidence(raw,row.fields.amount);return amount.filled&&amount.confidence!==null&&amount.confidence>0.85&&(amountOnly===true||globalFieldEvidence(raw,row.fields.description).filled);}):{operations,proof:null};
+ const continued=eligible?cpflAdjustmentContinuation(raw,documented.operations,references[0]!,field=>{
+  const evidence=globalFieldEvidence(raw,field);
+  return evidence.filled&&evidence.confidence!==null&&evidence.confidence>0.85;
+ }):documented.operations;
+ const subtotal=eligible?cpflCreditSubtotal(continued,(row,amountOnly)=>{const amount=globalFieldEvidence(raw,row.fields.amount);return amount.filled&&amount.confidence!==null&&amount.confidence>0.85&&(amountOnly===true||globalFieldEvidence(raw,row.fields.description).filled);}):{operations,proof:null};
  const interpreted=eligible?cpflCreditMagnitudes(subtotal.operations,row=>globalFieldEvidence(raw,row.fields.description).filled&&globalFieldEvidence(raw,row.fields.amount).filled):{operations:subtotal.operations,proof:null};
- const refreshedReconciliation=eligible&&layout.reconciliation.state!=='MATCH'&&operations.some((row,index)=>row!==layout.operations[index])?reconcileCpflOperations(interpreted.operations):null;
+ const refreshedReconciliation=eligible&&layout.reconciliation.state!=='MATCH'&&(continued!==documented.operations||operations.some((row,index)=>row!==layout.operations[index]))?reconcileCpflOperations(interpreted.operations):null;
  return {...layout,operations:interpreted.operations,...(documented.proofs.length?{amountOnlyBillingProofs:documented.proofs}:{}),...(subtotal.proof?{creditSubtotalProof:subtotal.proof}:{}),...(interpreted.proof?{creditSignProof:interpreted.proof}:{}),...(subtotal.proof||interpreted.proof||refreshedReconciliation?.state==='MATCH'||refreshedReconciliation?.state==='DIVERGENT'?{reconciliation:refreshedReconciliation??reconcileCpflOperations(interpreted.operations)}:{}),...(sourceEnabled?{taxReconciliation:reconcileCpflTaxes(interpreted.operations,layout.blocks??[])}:{})};
 }
 /** V2 aggregates five equally weighted sections. Coverage is never hidden by a high average. */
