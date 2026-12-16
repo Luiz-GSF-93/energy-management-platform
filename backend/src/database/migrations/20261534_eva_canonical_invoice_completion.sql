@@ -30,13 +30,19 @@ DECLARE
  )$new$;
 BEGIN
  original:=pg_get_functiondef(draft);
- IF position(old_guard IN original)=0 THEN RAISE EXCEPTION 'Review EVA canonical invoice guard'; END IF;
- EXECUTE replace(original,old_guard,new_guard);
+ IF position(old_guard IN original)>0 THEN
+  EXECUTE replace(original,old_guard,new_guard);
+ ELSIF position(new_guard IN original)=0 THEN
+  RAISE EXCEPTION 'Review EVA canonical invoice guard';
+ END IF;
  IF NOT portal_scope.runtime_valid() THEN RAISE EXCEPTION 'Review portal runtime before updating internal intake completion'; END IF;
  original:=pg_get_functiondef(completion);
- IF position(old_match IN original)=0 THEN RAISE EXCEPTION 'Review EVA publication proof'; END IF;
- changed:=replace(original,old_match,new_match);
- EXECUTE changed;
+ IF position(old_match IN original)>0 THEN
+  changed:=replace(original,old_match,new_match);
+  EXECUTE changed;
+ ELSIF position(new_match IN original)=0 THEN
+  RAISE EXCEPTION 'Review EVA publication proof';
+ END IF;
  -- This additional proof is restricted to internal intakes. Preserve the audited
  -- portal implementation, including its independent unit and identity scope.
  UPDATE portal_scope.routines SET source_hash=portal_scope.function_signature(completion)

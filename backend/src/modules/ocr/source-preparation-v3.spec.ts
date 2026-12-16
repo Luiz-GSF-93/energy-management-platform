@@ -17,6 +17,24 @@ describe('Source-backed preparation V3, initially disabled',()=>{
  it('accepts only empty continuation rows and preserves raw evidence/confidence',()=>{const b=taxes(),raw=JSON.stringify(b),normalized=normalizedTaxBlocks([b]);expect(normalized[0].rows[3].cells[3].rowSpan).toBe(1);expect(reconcileCpflTaxes([charge],[b]).checks[2]).toMatchObject({state:'MATCH_EXTRACTED',declared:'1.00'});expect(JSON.stringify(b)).toBe(raw);expect(normalized[0].rows[3].cells[3].value.confidence).toBeNull();});
  it.each(['ICMS','0,01','texto inesperado'])('rejects a non-empty covered row: %s',value=>{const b=taxes();b.rows[4].cells[0].value=f(value);expect(reconcileCpflTaxes([charge],[b]).checks[2].state).toBe('AMBIGUOUS');});
  it.each(['columnSpan','unverified','missingContinuation'])('does not flatten unsafe merges: %s',key=>{const b=taxes();if(key==='columnSpan')b.rows[3].cells[3].columnSpan=2;if(key==='unverified')b.rows[3].cells[3].value.issues=['UNVERIFIED_SOURCE'];if(key==='missingContinuation')b.rows.pop();expect(reconcileCpflTaxes([charge],[b]).checks[2].state).toBe('AMBIGUOUS');});
+ it.each([false,true])('handles a repeated CPFL tax summary with distinct empty footers (conflict: %s)',conflict=>{
+  const first=taxes(),second=taxes();
+  second.source='tables[9]';
+  for(const block of [first,second]){
+   block.rows[2].cells[0].value=f('PIS/PASEP');
+   for(const cell of block.rows[3].cells)cell.rowSpan=1;
+   for(const cell of block.rows[4].cells){cell.value.spans=[];cell.value.issues=['MISSING_VALUE','UNVERIFIED_SOURCE','MISSING_CONFIDENCE'];}
+  }
+  first.rows[3].cells[0].rowSpan=2;
+  first.rows[4].cells.shift();
+  second.rows[3].cells[3].rowSpan=2;
+  second.rows[4].cells.pop();
+  if(conflict)second.rows[1].cells[3].value=f('1,01','1.01');
+  const blocks=[first,second],before=JSON.stringify(blocks);
+  expect(normalizedTaxBlocks(blocks)).toHaveLength(conflict?2:1);
+  expect(reconcileCpflTaxes([charge],blocks).checks.map(c=>c.state)).toEqual(Array(3).fill(conflict?'AMBIGUOUS':'MATCH_EXTRACTED'));
+  expect(JSON.stringify(blocks)).toBe(before);
+ });
  it('keeps old behavior when the feature is absent or not exactly true',()=>{for(const value of [undefined,'false','TRUE','1']){if(value===undefined)delete process.env[SOURCE_PREPARATION_FLAG];else process.env[SOURCE_PREPARATION_FLAG]=value;expect(reconcileCpflTaxes([charge],[taxes()]).checks[2].state).toBe('AMBIGUOUS');}});
  it('distinguishes installation from account code, with matching street/number/postcode',()=>expect(invoiceIdentityText(text,r).state).toBe('MATCH'));
  it.each([['0012345678','0012345768'],['123 CENTRO','124 CENTRO'],['14000-000','14000-001'],['ABR/2026','MAI/2026']])('does not repair or guess mismatched identity %s',(a,b)=>expect(invoiceIdentityText(text.replace(a,b),r).state).not.toBe('MATCH'));
