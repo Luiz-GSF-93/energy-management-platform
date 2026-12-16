@@ -24,11 +24,11 @@ const acknowledge=()=>act(async()=>[...document.querySelectorAll('label')].find(
  assert.equal(group[0].parts[1].code,'SUPPLIER_INVOICE_TAX');
  const coverageFixture=plan.contractDraft;
  plan.contractDraft={...coverageFixture,requirements:[{code:'SUPPLIER_ENERGY_COVERAGE',message:'Falta conciliar o saldo de energia da competência.'}]};
- setup();let pendingSaved=0,advanced=0;
- await act(async()=>root.render(React.createElement(C,{key:'pending-saved',unitId:'unit',month:'2026-01',onSaved:()=>advanced++,onPendingSaved:()=>pendingSaved++,renderCosts:()=>React.createElement('span',null,'Editor de custos desta competência')})));
+ setup();let pendingSaved=0,pendingAdvanced=0;
+ await act(async()=>root.render(React.createElement(C,{key:'pending-saved',unitId:'unit',month:'2026-01',onSaved:()=>pendingAdvanced++,onPendingSaved:()=>pendingSaved++,renderCosts:()=>React.createElement('span',null,'Editor de custos desta competência')})));
  await acknowledge();await act(async()=>button().click());
  assert.equal(calls.filter(([,o])=>o?.method==='POST').length,2);
- assert.equal(pendingSaved,1);assert.equal(advanced,0);
+ assert.equal(pendingSaved,1);assert.equal(pendingAdvanced,0);
  assert(document.body.textContent.includes('Conferência salva.'));
  await act(async()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Conferir custos complementares desta competência').click());
  assert(document.body.textContent.includes('Editor de custos desta competência'));
