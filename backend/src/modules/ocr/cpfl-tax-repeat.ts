@@ -45,7 +45,14 @@ export function cpflTaxRepeatSignature(block:Block,anchor=false):string|null{
   if(row[0]!==['ICMS','PIS/PASEP','COFINS'][i-1]||row.slice(1).some(v=>!/^\d{1,3}(?:\.\d{3})*,\d{2}$/.test(v)))return null;
   values.push(row);
  }
- if(anchor&&block.rows.some(r=>r.cells.some(c=>!clean(c)||c.rowSpan!==1||c.columnSpan!==1)))return null;
+ if(anchor){
+  const lastTaxRow=rows[3].index;
+  for(const row of block.rows){
+   if(row.index<=lastTaxRow){
+    if(!rows.includes(row)||row.cells.some(c=>!clean(c)||c.rowSpan!==1||c.columnSpan!==1))return null;
+   }else if(row.cells.some(c=>c.value.text.trim()||c.value.spans.length||c.rowSpan!==1||c.columnSpan!==1||c.value.issues.some(i=>!['MISSING_CONFIDENCE','MISSING_VALUE','UNVERIFIED_SOURCE'].includes(i))))return null;
+  }
+ }
  return JSON.stringify(values);
 }
 
