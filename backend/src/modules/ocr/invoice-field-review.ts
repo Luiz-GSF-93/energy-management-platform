@@ -12,8 +12,23 @@ export function invoiceFieldReviewInput(v:any):InvoiceFieldReview{
  for(const p of v.patches){if(!p||Object.keys(p).sort().join(',')!=='before,field,source,value'||typeof p.source!=='string'||!p.source||p.source.length>300||!keys.includes(p.field)||!(p.before===null||typeof p.before==='string')||typeof p.value!=='string'||!/^(-?(0|[1-9]\d{0,11}))(\.\d{1,9})?$/.test(p.value)||['amount','icmsAmount','pisAmount','cofinsAmount'].includes(p.field)&&(p.value.split('.')[1]?.length??0)>2||seen.has(p.source+':'+p.field))throw Error('Correção de campo inválida ou repetida.');if(p.field!=='amount'&&p.value.startsWith('-'))throw Error('Para registrar um desconto ou crédito negativo, selecione Valor da rubrica e informe o valor individual impresso no PDF. A tarifa e os tributos têm campos próprios.');seen.add(p.source+':'+p.field);}
  return {...v,reason:v.reason.trim(),patches:v.patches.map((p:any)=>({...p}))};
 }
+const editableRoles=new Set(['CHARGE','CREDIT','TOTAL','UNKNOWN']);
+const ambiguousRowIssues=new Set(['MERGED_OR_DUPLICATE_CELL','UNMAPPED_COLUMN','UNVERIFIED_SOURCE']);
+const isTaxField=(key:string)=>key==='icmsAmount'||key==='pisAmount'||key==='cofinsAmount';
+
+function hasEditableSource(row:any,key:string){
+ const field=row?.fields?.[key];
+ return Boolean(field)&&!row.issues.some((issue:string)=>ambiguousRowIssues.has(issue))
+  &&!field.issues?.includes('UNVERIFIED_SOURCE');
+}
+
 export function invoiceReviewFields(layout:any){
- return (layout?.operations??[]).filter((r:any)=>['CHARGE','CREDIT','TOTAL','UNKNOWN'].includes(r.role)).flatMap((r:any)=>keys.filter(k=>r.fields?.[k]).map(k=>({source:r.source,field:k,label:r.fields.description?.text??r.component,before:r.fields[k].decimal??null,text:r.fields[k].text??'',component:r.component})));
+ const operations=layout?.operations??[];
+ const sourceCounts=new Map<string,number>();
+ for(const row of operations)sourceCounts.set(row.source,(sourceCounts.get(row.source)??0)+1);
+ return operations.filter((row:any)=>editableRoles.has(row.role)&&sourceCounts.get(row.source)===1)
+  .flatMap((row:any)=>keys.filter(key=>!(row.role==='TOTAL'&&isTaxField(key))&&hasEditableSource(row,key))
+   .map(key=>({source:row.source,field:key,label:row.fields.description?.text??row.component,before:row.fields[key].decimal??null,text:row.fields[key].text??'',component:row.component})));
 }
 export function reviewedInvoiceProposalReady(c:any){
  const proof=c.invoiceFieldReview,layout=c.layout;
@@ -36,7 +51,10 @@ export function applyInvoiceFieldReview(c:any,review:InvoiceFieldReview,actor:st
  const changes=[];
  for(const p of v.patches){
   const rows=layout.operations.filter((r:any)=>r.source===p.source),row=rows[0],field=row?.fields?.[p.field];
-  if(rows.length!==1||!field||(field.decimal??null)!==p.before||row.issues.some((i:string)=>['MERGED_OR_DUPLICATE_CELL','UNMAPPED_COLUMN','UNVERIFIED_SOURCE'].includes(i))||field.issues?.includes('UNVERIFIED_SOURCE'))throw Error('O campo da fatura mudou ou sua origem é ambígua. Atualize a conferência.');
+  if(rows.length===1&&row.role==='TOTAL'&&isTaxField(p.field)&&!hasEditableSource(row,p.field)){
+   throw Error('O imposto total deve ser lido no quadro de tributos da fatura. Retire esta correção e reconfira as fontes pela EVA.');
+  }
+  if(rows.length!==1||!hasEditableSource(row,p.field)||(field.decimal??null)!==p.before)throw Error('O campo da fatura mudou ou sua origem é ambígua. Atualize a conferência.');
   changes.push({...p,originalText:field.text,originalConfidence:field.confidence??null});
   field.decimal=p.value;field.issues=field.issues.filter((i:string)=>!['INVALID_DECIMAL','MISSING_VALUE'].includes(i));
  }
