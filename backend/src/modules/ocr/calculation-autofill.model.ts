@@ -110,7 +110,7 @@ export function calculationAutofillPlan(c:any,libraries:any[]){
  const m=currentManagement??(feeReference?{id:feeReference.contract.id,fixed_fee_monthly:feeReference.fixedUnit,savings_percentage:feeReference.percentage,remuneration_model:feeReference.contract.model}:null);
  const feeSource=feeReference?reference.source+' · honorários, sem vigência atual confirmada':managementFeeSource(management);
  if(feeReference)observations.push('Honorários sem vigência: referência de '+reference.month+'; confirmar condições atuais.');
- let fixed=m&&!m.fee_adjustment_pending?m.fixed_fee_monthly:null;try{if(fixed!==null)feeCents(fixed);}catch{fixed=null;}
+ let fixed=m&&!currentManagement?.fee_adjustment_pending?m.fixed_fee_monthly:null;try{if(fixed!==null)feeCents(fixed);}catch{fixed=null;}
  add('fee:fixed','Honorário fixo por unidade',fixed,'BRL','ACL',feeSource,management.issue);
  if(m?.remuneration_model==='HYBRID'){
   let percentage=m.savings_percentage==null?null:String(m.savings_percentage);try{allocationUnits(percentage);}catch{percentage=null;}
