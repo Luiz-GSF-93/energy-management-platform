@@ -7,6 +7,7 @@ import {simplifiedPreparation} from './calculation-autofill-summary';
 import {referenceEnergyAmount,referenceMwh} from './calculation-autofill-reference';
 import {createHash} from 'node:crypto';
 import {adjustedContracts} from '../contracts/services/fee-adjustment';
+import {managementFeePeriod,managementFeeSource} from '../contracts/services/management-fee-period';
 import {monthPeriod} from '../contracts/services/preparation';
 import {validateProfile} from '../contracts/services/tariff-library-plan';
 import {parameterIssues} from '../contracts/services/parameter-issues';
@@ -43,13 +44,9 @@ export function selectAutofillLibrary(rows:any[],u:any,month:string,requirements
  return {record:candidates.length===1?candidates[0]:null,state:candidates.length===1?'MATCHED':candidates.length?'AMBIGUOUS':'MISSING',excluded:eligible.filter(r=>!candidates.includes(r)).map(r=>({id:r.id,version:r.version,reason:'TAX_TREATMENT_NOT_NET'}))};
 }
 /** A candidate is not a financial validation. No fabricated zero or attestation. */
-/** Read the customer's effective register; a missing allocation never erases the contract amounts. */
-export function registeredManagementContracts(c:any){
- const period=monthPeriod(c.month),u=c.unit;
- return adjustedContracts(c.captured.management??[],c.captured.adjustments??[],c.month).filter((x:any)=>{
-  const start=String(x.start_date??'').slice(0,10),end=x.end_date==null?null:String(x.end_date).slice(0,10);
-  return x.organization_id===u.organization_id&&x.customer_id===u.customer_id&&x.status==='ACTIVE'&&/^\d{4}-\d{2}-\d{2}$/.test(start)&&start<=period.start&&(end===null||/^\d{4}-\d{2}-\d{2}$/.test(end)&&end>=period.end);
- });
+/** Read the effective register for the competency without rewriting contractual dates. */
+export function registeredManagementFee(c:any){
+ return managementFeePeriod(c.unit,c.month,adjustedContracts(c.captured.management??[],c.captured.adjustments??[],c.month),c.captured.feeRules??[]);
 }
 export function calculationAutofillPlan(c:any,libraries:any[]){
  const u=c.unit,period=monthPeriod(c.month),fields:FillField[]=[],observations:string[]=[...(c.proposalObservations??[])];
@@ -106,13 +103,15 @@ export function calculationAutofillPlan(c:any,libraries:any[]){
   add(scenario+':tax:'+code,code,p?{rate:p.amount_text,treatment:p.treatment,basis:p.tax_basis}:null,'',''+scenario,p?'Parâmetro '+p.id+' revisão '+p.revision+' · '+p.source:'',p?null:'Incidência e bases precisam de evidência cadastrada; a alíquota da fatura não comprova o cenário comparativo.');
  }
  const reference=c.reference;
- const management=registeredManagementContracts(c),currentManagement=management.length===1?management[0]:null;
- const feeReference=!management.length&&reference?.fee;
+ const management=registeredManagementFee(c),currentManagement=management.contract;
+ const feeReference=!management.segments.length&&reference?.fee;
+ if(management.issue)observations.push(management.issue);
+ if(currentManagement&&management.segments.length>1)observations.push('Honorários: as vigências consecutivas cobrem o mês e têm o mesmo valor fixo. Aplicado um único valor mensal por unidade.');
  const m=currentManagement??(feeReference?{id:feeReference.contract.id,fixed_fee_monthly:feeReference.fixedUnit,savings_percentage:feeReference.percentage,remuneration_model:feeReference.contract.model}:null);
- const feeSource=feeReference?reference.source+' · honorários, sem vigência atual confirmada':m?'Contrato de gestão '+m.id:'';
+ const feeSource=feeReference?reference.source+' · honorários, sem vigência atual confirmada':managementFeeSource(management);
  if(feeReference)observations.push('Honorários sem vigência: referência de '+reference.month+'; confirmar condições atuais.');
  let fixed=m&&!m.fee_adjustment_pending?m.fixed_fee_monthly:null;try{if(fixed!==null)feeCents(fixed);}catch{fixed=null;}
- add('fee:fixed','Honorário fixo por unidade',fixed,'BRL','ACL',feeReference?feeSource:m?'Contrato de gestão '+m.id+(m.fee_adjustment?' · reajuste '+m.fee_adjustment.id:''):'');
+ add('fee:fixed','Honorário fixo por unidade',fixed,'BRL','ACL',feeSource,management.issue);
  if(m?.remuneration_model==='HYBRID'){
   let percentage=m.savings_percentage==null?null:String(m.savings_percentage);try{allocationUnits(percentage);}catch{percentage=null;}
   add('fee:percentage','Honorário variável',percentage,'%','ACL',feeSource,'Valor final depende da economia consolidada de todas as unidades.');
